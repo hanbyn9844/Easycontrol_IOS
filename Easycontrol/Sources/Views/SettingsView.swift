@@ -45,11 +45,40 @@ struct SettingsView: View {
                 }
 
                 Section(header: Text(L("关于", "About"))) {
-                    HStack {
-                        Text(L("版本", "Version"))
-                        Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
-                            .foregroundColor(.secondary)
+                    let versionStr = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+                    let buildNum = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+                    let buildTime = Bundle.main.infoDictionary?["BuildTime"] as? String ?? "LocalDev"
+                    let buildCommit = Bundle.main.infoDictionary?["BuildCommit"] as? String ?? "dev"
+
+                    Button {
+                        UIPasteboard.general.string = "v\(versionStr) (\(buildNum)) | \(buildTime) | \(buildCommit)"
+                        alertMessage = L("已复制版本与构建信息", "Copied version and build info")
+                    } label: {
+                        VStack(spacing: 8) {
+                            HStack {
+                                Text(L("版本", "Version"))
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                Text("v\(versionStr) (\(buildNum))")
+                                    .foregroundColor(.secondary)
+                            }
+                            HStack {
+                                Text(L("构建时间", "Build Time"))
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                Text(buildTime)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundColor(.secondary)
+                            }
+                            HStack {
+                                Text(L("构建提交", "Commit"))
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                Text(buildCommit)
+                                    .font(.caption.monospaced())
+                                    .foregroundColor(.secondary)
+                            }
+                        }
                     }
                     Link(L("项目主页", "Project Homepage"), destination: URL(string: "https://github.com/mingzhixian/Easycontrol")!)
                 }

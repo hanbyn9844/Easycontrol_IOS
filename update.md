@@ -1,5 +1,9 @@
 # 更新记录 (Changelog)
 
+## v1.0.2 (2026-11-30)
+- **构建时间与版本号追踪**：在「设置 -> 关于」页面增加 `BuildTime`（构建时间，北京时间）、自增构建号 `CURRENT_PROJECT_VERSION` 及 `BuildCommit`（Git 短提交号）展示，支持点击一键复制，便于定位版本与日志反馈。
+- **CI 自动注入**：GitHub Actions 打包流程自动向 `Info.plist` 注入构建时间与提交号。
+
 ## v1.0.1 (2026-11-30)
 - **默认端口修正**：将直连协议（OpCore）默认端口调整为 `35992`，OpCore 改版无线 ADB 默认端口调整为 `35991`。
 - **编译与并发安全修复**：修复 `RemoteSession` 中的异步闭合状态访问与 `try` 表达式语法问题，消除 `AudioDecoder` 指针生命周期警告，GitHub Actions macOS 云打包构建通过。

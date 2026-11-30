@@ -15,8 +15,15 @@ struct DeviceDetailView: View {
     @State private var isLoadingApps = false
     @State private var alertMessage: String?
 
-    init(existing: Device? = nil) {
-        if let existing {
+    init(existing: Device? = nil, cloneFrom: Device? = nil) {
+        if let cloneFrom {
+            self.isNew = true
+            let cloned = cloneFrom.cloned(newName: "\(cloneFrom.name)\(L("（副本）", " (Copy)"))")
+            _device = State(initialValue: cloned)
+            _portText = State(initialValue: String(cloned.isDirectService ? cloned.serverPort : cloned.adbPort))
+            _customWText = State(initialValue: String(cloned.customResolutionWidth))
+            _customHText = State(initialValue: String(cloned.customResolutionHeight))
+        } else if let existing {
             self.isNew = false
             _device = State(initialValue: existing)
             _portText = State(initialValue: String(existing.isDirectService ? existing.serverPort : existing.adbPort))
@@ -24,7 +31,9 @@ struct DeviceDetailView: View {
             _customHText = State(initialValue: String(existing.customResolutionHeight))
         } else {
             self.isNew = true
-            let fresh = Device(name: "")
+            let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            let suffix = String((0..<6).map { _ in letters.randomElement()! })
+            let fresh = Device(name: L("设备 \(suffix)", "Device \(suffix)"))
             _device = State(initialValue: fresh)
             _portText = State(initialValue: String(Device.defaultOpCorePort))
             _customWText = State(initialValue: String(fresh.customResolutionWidth))
@@ -85,19 +94,19 @@ struct DeviceDetailView: View {
                     }
 
                     Picker(L("最大大小", "Max Size"), selection: $device.maxSize) {
-                        ForEach([800, 1200, 1600, 1920, 2400], id: \.self) { val in
+                        ForEach([2560, 1920, 1600, 1280, 1024, 800], id: \.self) { val in
                             Text("\(val)").tag(val)
                         }
                     }
 
                     Picker(L("最大帧率", "Max FPS"), selection: $device.maxFps) {
-                        ForEach([15, 30, 45, 60, 90, 120], id: \.self) { val in
+                        ForEach([90, 60, 40, 30, 20, 10], id: \.self) { val in
                             Text("\(val) fps").tag(val)
                         }
                     }
 
                     Picker(L("最大码率", "Max Bitrate"), selection: $device.maxVideoBit) {
-                        ForEach([1, 2, 4, 6, 8, 12, 16], id: \.self) { val in
+                        ForEach([12, 8, 4, 2, 1], id: \.self) { val in
                             Text("\(val) Mbps").tag(val)
                         }
                     }

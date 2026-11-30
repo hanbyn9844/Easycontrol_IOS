@@ -11,6 +11,7 @@ struct RemoteControlView: View {
     @State private var inputText = ""
     @State private var moreOffset: CGSize = .zero
     @State private var morePos: CGPoint = CGPoint(x: 34, y: 180)
+    @State private var moreEdge: Int = 1 // 0=free, -1=left, 1=right
     @State private var hasInitializedMorePos = false
 
     var body: some View {
@@ -67,7 +68,20 @@ struct RemoteControlView: View {
             .onAppear {
                 if !hasInitializedMorePos {
                     hasInitializedMorePos = true
-                    morePos = CGPoint(x: geo.size.width - 34, y: geo.size.height * 0.45)
+                    let key = "more_btn_\(session.device.uuid)"
+                    let savedY = UserDefaults.standard.double(forKey: "\(key)_y")
+                    let savedEdge = UserDefaults.standard.object(forKey: "\(key)_edge") as? Int ?? 1
+                    moreEdge = savedEdge
+                    let y = savedY > 0 ? min(max(60, savedY * geo.size.height), geo.size.height - 80) : geo.size.height * 0.45
+                    let x = savedEdge == -1 ? 24 : geo.size.width - 24
+                    morePos = CGPoint(x: x, y: y)
+                }
+            }
+            .onChange(of: session.videoSize) { _, newSize in
+                guard settings.autoRotate, newSize.width > 0, newSize.height > 0 else { return }
+                let isLandscape = newSize.width > newSize.height
+                if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: isLandscape ? .landscapeRight : .portrait)) { _ in }
                 }
             }
         }
@@ -108,7 +122,10 @@ struct RemoteControlView: View {
     }
 
     private func moreFloatingButton(in size: CGSize) -> some View {
-        Button {
+        let tuckedOffset: CGFloat = (!showMoreMenu && moreOffset == .zero)
+            ? (moreEdge == -1 ? -16 : (moreEdge == 1 ? 16 : 0))
+            : 0
+        return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
                 showMoreMenu.toggle()
             }
@@ -119,11 +136,11 @@ struct RemoteControlView: View {
                 .frame(width: 42, height: 42)
                 .background(Color(hex: 0x2E2E2E).opacity(0.85))
                 .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
+                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         }
         .position(
-            x: min(max(24, morePos.x + moreOffset.width), size.width - 24),
+            x: min(max(21, morePos.x + moreOffset.width), size.width - 21) + tuckedOffset,
             y: min(max(60, morePos.y + moreOffset.height), size.height - 80)
         )
         .gesture(
@@ -135,9 +152,16 @@ struct RemoteControlView: View {
                     let rawX = morePos.x + value.translation.width
                     let rawY = min(max(60, morePos.y + value.translation.height), size.height - 80)
                     let snapLeft = rawX < size.width / 2
+                    let newEdge = snapLeft ? -1 : 1
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
-                        morePos = CGPoint(x: snapLeft ? 28 : size.width - 28, y: rawY)
+                        moreEdge = newEdge
+                        morePos = CGPoint(x: snapLeft ? 21 : size.width - 21, y: rawY)
                         moreOffset = .zero
+                    }
+                    if !session.device.isTempDevice && size.height > 0 {
+                        let key = "more_btn_\(session.device.uuid)"
+                        UserDefaults.standard.set(Double(rawY / size.height), forKey: "\(key)_y")
+                        UserDefaults.standard.set(newEdge, forKey: "\(key)_edge")
                     }
                 }
         )

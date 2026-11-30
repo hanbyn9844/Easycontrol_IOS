@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MainView: View {
     @ObservedObject private var store = DeviceStore.shared
@@ -7,10 +8,13 @@ struct MainView: View {
 
     @State private var showAddDevice = false
     @State private var editingDevice: Device?
+    @State private var cloningDevice: Device?
+    @State private var actionMenuDevice: Device?
     @State private var browsingDevice: Device?
     @State private var pushTargetDevice: Device?
     @State private var showSettings = false
     @State private var statusMessage: String?
+    @State private var isOperating = false
     @State private var didAutoStart = false
 
     var body: some View {
@@ -27,15 +31,32 @@ struct MainView: View {
                 if store.devices.isEmpty {
                     emptyState
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 14) {
-                            ForEach(store.devices) { device in
-                                deviceCard(device)
-                            }
+                    List {
+                        ForEach(store.devices) { device in
+                            deviceCard(device)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        store.delete(device)
+                                    } label: {
+                                        Label(L("删除", "Delete"), systemImage: "trash")
+                                    }
+
+                                    Button {
+                                        editingDevice = device
+                                    } label: {
+                                        Label(L("设置", "Settings"), systemImage: "slider.horizontal.3")
+                                    }
+                                    .tint(.blue)
+                                }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 110)
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .safeAreaInset(edge: .bottom) {
+                        Color.clear.frame(height: 96)
                     }
                 }
             }
@@ -53,7 +74,30 @@ struct MainView: View {
                     .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
             }
             .padding(.bottom, 32)
+
+            // Android-style Long-Press Device Action Dialog ("干什么◔ ‸◔?")
+            if let target = actionMenuDevice {
+                Color.black.opacity(0.42)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            actionMenuDevice = nil
+                        }
+                    }
+
+                androidActionDialog(for: target)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+            }
+
+            if isOperating {
+                Color.black.opacity(0.3).ignoresSafeArea()
+                ProgressView()
+                    .padding(24)
+                    .background(AppTheme.cardBackground)
+                    .cornerRadius(14)
+            }
         }
+        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: actionMenuDevice?.uuid)
         .onAppear {
             if !didAutoStart {
                 didAutoStart = true
@@ -69,6 +113,9 @@ struct MainView: View {
         }
         .sheet(item: $editingDevice) { dev in
             DeviceDetailView(existing: dev)
+        }
+        .sheet(item: $cloningDevice) { dev in
+            DeviceDetailView(cloneFrom: dev)
         }
         .sheet(item: $browsingDevice) { dev in
             RemoteFilesView(device: dev)
@@ -231,6 +278,7 @@ struct MainView: View {
                     .foregroundColor(AppTheme.onCardBackgroundSecond)
                     .frame(width: 36, height: 36)
             }
+            .buttonStyle(.plain)
         }
         .padding(14)
         .background(AppTheme.cardBackground)
@@ -240,49 +288,101 @@ struct MainView: View {
         .onTapGesture {
             sessionManager.startSession(for: device)
         }
-        .contextMenu {
-            Button {
-                editingDevice = device
-            } label: {
-                Label(L("修改", "Edit"), systemImage: "pencil")
+        .onLongPressGesture(minimumDuration: 0.45) {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            actionMenuDevice = device
+        }
+    }
+
+    private func androidActionDialog(for device: Device) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L("干什么◔ ‸◔?", "Device Actions"))
+                .font(.headline)
+                .foregroundColor(AppTheme.onCardBackground)
+                .padding(.horizontal, 4)
+
+            VStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    androidActionButton(title: L("克隆", "Clone"), icon: "doc.on.doc") {
+                        actionMenuDevice = nil
+                        cloningDevice = device
+                    }
+                    androidActionButton(title: L("浏览", "Browse"), icon: "folder") {
+                        actionMenuDevice = nil
+                        browsingDevice = device
+                    }
+                }
+                HStack(spacing: 14) {
+                    androidActionButton(title: L("发送", "Send"), icon: "paperplane") {
+                        actionMenuDevice = nil
+                        pushTargetDevice = device
+                    }
+                    androidActionButton(title: L("恢复", "Reset"), icon: "arrow.clockwise") {
+                        actionMenuDevice = nil
+                        resetResolution(device)
+                    }
+                }
+                HStack(spacing: 14) {
+                    androidActionButton(title: L("修改", "Edit"), icon: "pencil") {
+                        actionMenuDevice = nil
+                        editingDevice = device
+                    }
+                    androidActionButton(
+                        title: L("删除", "Delete"),
+                        icon: "trash",
+                        bg: AppTheme.alert,
+                        fg: AppTheme.onAlert
+                    ) {
+                        actionMenuDevice = nil
+                        store.delete(device)
+                    }
+                }
             }
-            Button {
-                let copy = device.cloned(newName: "\(device.name)\(L("（副本）", " (Copy)"))")
-                store.upsert(copy)
-            } label: {
-                Label(L("克隆", "Clone"), systemImage: "doc.on.doc")
+        }
+        .padding(18)
+        .background(AppTheme.cardBackground)
+        .cornerRadius(18)
+        .shadow(color: .black.opacity(0.22), radius: 20, y: 6)
+        .padding(.horizontal, 36)
+        .frame(maxWidth: 380)
+    }
+
+    private func androidActionButton(
+        title: String,
+        icon: String,
+        bg: Color = AppTheme.button,
+        fg: Color = AppTheme.onButton,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .medium))
             }
-            Button {
-                resetResolution(device)
-            } label: {
-                Label(L("恢复分辨率", "Reset Resolution"), systemImage: "arrow.uturn.backward")
-            }
-            Button {
-                browsingDevice = device
-            } label: {
-                Label(L("浏览文件", "Browse Files"), systemImage: "folder")
-            }
-            Button {
-                pushTargetDevice = device
-            } label: {
-                Label(L("发送文件", "Send File"), systemImage: "paperplane")
-            }
-            Divider()
-            Button(role: .destructive) {
-                store.delete(device)
-            } label: {
-                Label(L("删除", "Delete"), systemImage: "trash")
-            }
+            .foregroundColor(fg)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(bg)
+            .cornerRadius(12)
         }
     }
 
     private func resetResolution(_ device: Device) {
+        isOperating = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try DeviceOperations(device: device).resetResolution()
-                Task { @MainActor in statusMessage = L("已发送恢复分辨率指令", "Resolution reset sent") }
+                Task { @MainActor in
+                    isOperating = false
+                    statusMessage = L("成功", "Success")
+                }
             } catch {
-                Task { @MainActor in statusMessage = error.localizedDescription }
+                Task { @MainActor in
+                    isOperating = false
+                    statusMessage = "\(L("失败", "Failed")): \(error.localizedDescription)"
+                }
             }
         }
     }
@@ -292,12 +392,19 @@ struct MainView: View {
         defer { url.stopAccessingSecurityScopedResource() }
         guard let data = try? Data(contentsOf: url) else { return }
         let fileName = url.lastPathComponent
+        isOperating = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try DeviceOperations(device: device).pushFile(data: data, fileName: fileName)
-                Task { @MainActor in statusMessage = L("文件已发送到 /sdcard/Download/Easycontrol/", "Sent to /sdcard/Download/Easycontrol/") }
+                Task { @MainActor in
+                    isOperating = false
+                    statusMessage = L("文件已发送到 /sdcard/Download/Easycontrol/", "Sent to /sdcard/Download/Easycontrol/")
+                }
             } catch {
-                Task { @MainActor in statusMessage = error.localizedDescription }
+                Task { @MainActor in
+                    isOperating = false
+                    statusMessage = "\(L("失败", "Failed")): \(error.localizedDescription)"
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import QuickLook
 
 struct RemoteFilesView: View {
     let device: Device
@@ -7,33 +8,22 @@ struct RemoteFilesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentPath: String = "/sdcard"
     @State private var entries: [RemoteEntry] = []
+    @State private var selectedNames: Set<String> = []
+    @State private var isSelecting = false
     @State private var isLoading = false
     @State private var statusMessage: String?
     @State private var showUploadPicker = false
-    @State private var shareFileURL: URL?
+    @State private var previewURL: URL?
+    @State private var shareFileURLs: [URL] = []
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack {
-                    Button {
-                        goParent()
-                    } label: {
-                        Image(systemName: "arrow.up.circle")
-                        Text(L("返回上级", "Up"))
-                    }
-                    .disabled(currentPath == "/" || currentPath.isEmpty)
+                breadcrumbBar
 
-                    Spacer()
-                    Text(currentPath)
-                        .font(.caption.monospaced())
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
+                if isSelecting && !selectedNames.isEmpty {
+                    batchActionBar
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemBackground))
 
                 if isLoading {
                     Spacer()
@@ -47,6 +37,10 @@ struct RemoteFilesView: View {
                 } else {
                     List(entries) { entry in
                         HStack(spacing: 12) {
+                            if isSelecting {
+                                Image(systemName: selectedNames.contains(entry.name) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundColor(selectedNames.contains(entry.name) ? .accentColor : .secondary)
+                            }
                             Image(systemName: entry.isDirectory ? "folder.fill" : "doc.fill")
                                 .foregroundColor(entry.isDirectory ? .blue : .secondary)
                             VStack(alignment: .leading, spacing: 2) {
@@ -63,11 +57,13 @@ struct RemoteFilesView: View {
                         }
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if entry.isDirectory {
+                            if isSelecting {
+                                toggleSelection(entry.name)
+                            } else if entry.isDirectory {
                                 currentPath = joinPath(currentPath, entry.name)
                                 loadFiles()
                             } else {
-                                downloadFile(entry)
+                                openPreviewOrDownload(entry)
                             }
                         }
                         .swipeActions(edge: .trailing) {
@@ -95,14 +91,16 @@ struct RemoteFilesView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("关闭", "Close")) { dismiss() }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    HStack {
-                        Button { showUploadPicker = true } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        Button { loadFiles() } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(isSelecting ? L("完成", "Done") : L("选择", "Select")) {
+                        isSelecting.toggle()
+                        if !isSelecting { selectedNames.removeAll() }
+                    }
+                    Button { showUploadPicker = true } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    Button { loadFiles() } label: {
+                        Image(systemName: "arrow.clockwise")
                     }
                 }
             }
@@ -121,13 +119,74 @@ struct RemoteFilesView: View {
                 }
             }
             .sheet(isPresented: Binding(
-                get: { shareFileURL != nil },
-                set: { if !$0 { shareFileURL = nil } }
+                get: { previewURL != nil },
+                set: { if !$0 { previewURL = nil } }
             )) {
-                if let url = shareFileURL {
-                    ShareSheet(items: [url])
+                if let url = previewURL {
+                    QuickLookPreview(url: url)
                 }
             }
+            .sheet(isPresented: Binding(
+                get: { !shareFileURLs.isEmpty },
+                set: { if !$0 { shareFileURLs = [] } }
+            )) {
+                ShareSheet(items: shareFileURLs)
+            }
+        }
+    }
+
+    private var breadcrumbBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                Button {
+                    currentPath = "/"
+                    loadFiles()
+                } label: {
+                    Image(systemName: "internaldrive")
+                        .font(.caption)
+                }
+                let segments = currentPath.split(separator: "/").map(String.init)
+                ForEach(Array(segments.enumerated()), id: \.offset) { idx, seg in
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Button(seg) {
+                        currentPath = "/" + segments.prefix(idx + 1).joined(separator: "/")
+                        loadFiles()
+                    }
+                    .font(.caption.monospaced())
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.secondarySystemBackground))
+    }
+
+    private var batchActionBar: some View {
+        HStack {
+            Text(L("已选 \(selectedNames.count) 项", "\(selectedNames.count) selected"))
+                .font(.caption.weight(.medium))
+            Spacer()
+            Button(L("保存", "Save")) {
+                batchDownload()
+            }
+            .buttonStyle(.bordered)
+            Button(L("删除", "Delete"), role: .destructive) {
+                batchDelete()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .background(Color(.tertiarySystemBackground))
+    }
+
+    private func toggleSelection(_ name: String) {
+        if selectedNames.contains(name) {
+            selectedNames.remove(name)
+        } else {
+            selectedNames.insert(name)
         }
     }
 
@@ -135,14 +194,9 @@ struct RemoteFilesView: View {
         base.hasSuffix("/") ? "\(base)\(name)" : "\(base)/\(name)"
     }
 
-    private func goParent() {
-        let url = URL(fileURLWithPath: currentPath).deletingLastPathComponent()
-        currentPath = url.path.isEmpty ? "/" : url.path
-        loadFiles()
-    }
-
     private func loadFiles() {
         isLoading = true
+        selectedNames.removeAll()
         let path = currentPath
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -164,6 +218,36 @@ struct RemoteFilesView: View {
         }
     }
 
+    private func openPreviewOrDownload(_ entry: RemoteEntry) {
+        let previewLimit: Int64 = 128 * 1024 * 1024
+        if entry.size > previewLimit {
+            statusMessage = L("预览限 128 MB，请左滑保存后打开。", "Preview limit is 128 MB; swipe left to save.")
+            return
+        }
+        isLoading = true
+        let remotePath = joinPath(currentPath, entry.name)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let data = try DeviceOperations(device: device).pullFile(path: remotePath, limit: previewLimit)
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(entry.name)
+                try data.write(to: tmp, options: .atomic)
+                Task { @MainActor in
+                    isLoading = false
+                    if QLPreviewController.canPreview(tmp as QLPreviewItem) {
+                        previewURL = tmp
+                    } else {
+                        shareFileURLs = [tmp]
+                    }
+                }
+            } catch {
+                Task { @MainActor in
+                    isLoading = false
+                    statusMessage = "\(L("复制失败", "Download failed")): \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     private func downloadFile(_ entry: RemoteEntry) {
         isLoading = true
         let remotePath = joinPath(currentPath, entry.name)
@@ -174,13 +258,58 @@ struct RemoteFilesView: View {
                 try data.write(to: tmp, options: .atomic)
                 Task { @MainActor in
                     isLoading = false
-                    shareFileURL = tmp
+                    shareFileURLs = [tmp]
                 }
             } catch {
                 Task { @MainActor in
                     isLoading = false
                     statusMessage = "\(L("复制失败", "Download failed")): \(error.localizedDescription)"
                 }
+            }
+        }
+    }
+
+    private func batchDownload() {
+        let targets = entries.filter { selectedNames.contains($0.name) && !$0.isDirectory }
+        guard !targets.isEmpty else { return }
+        isLoading = true
+        let base = currentPath
+        DispatchQueue.global(qos: .userInitiated).async {
+            var urls: [URL] = []
+            for entry in targets {
+                if let data = try? DeviceOperations(device: device).pullFile(path: joinPath(base, entry.name)) {
+                    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(entry.name)
+                    if (try? data.write(to: tmp, options: .atomic)) != nil {
+                        urls.append(tmp)
+                    }
+                }
+            }
+            Task { @MainActor in
+                isLoading = false
+                isSelecting = false
+                selectedNames.removeAll()
+                shareFileURLs = urls
+            }
+        }
+    }
+
+    private func batchDelete() {
+        let targets = Array(selectedNames)
+        guard !targets.isEmpty else { return }
+        isLoading = true
+        let base = currentPath
+        DispatchQueue.global(qos: .userInitiated).async {
+            var deleted = 0
+            for name in targets {
+                if (try? DeviceOperations(device: device).deleteFile(path: joinPath(base, name))) != nil {
+                    deleted += 1
+                }
+            }
+            Task { @MainActor in
+                isSelecting = false
+                selectedNames.removeAll()
+                statusMessage = L("已删除 \(deleted)/\(targets.count) 个项目", "Deleted \(deleted)/\(targets.count) items")
+                loadFiles()
             }
         }
     }
@@ -217,6 +346,26 @@ struct RemoteFilesView: View {
             } catch {
                 Task { @MainActor in statusMessage = error.localizedDescription }
             }
+        }
+    }
+}
+
+struct QuickLookPreview: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let ctrl = QLPreviewController()
+        ctrl.dataSource = context.coordinator
+        return UINavigationController(rootViewController: ctrl)
+    }
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            url as NSURL
         }
     }
 }

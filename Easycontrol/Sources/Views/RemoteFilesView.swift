@@ -14,6 +14,7 @@ struct RemoteFilesView: View {
     @State private var isLoading = false
     @State private var uploadingName: String?
     @State private var uploadProgress: Double = 0
+    @State private var uploadToken: TransferToken?
     @State private var statusMessage: String?
     @State private var showUploadPicker = false
     @State private var previewURL: URL?
@@ -39,6 +40,12 @@ struct RemoteFilesView: View {
                             Text("\(Int(uploadProgress * 100))%")
                                 .font(.caption.monospacedDigit())
                                 .foregroundColor(.secondary)
+                            Button(L("取消", "Cancel")) {
+                                uploadToken?.cancel()
+                                uploadingName = nil
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.red)
                         }
                         ProgressView(value: uploadProgress)
                             .progressViewStyle(.linear)
@@ -356,22 +363,30 @@ struct RemoteFilesView: View {
             return
         }
         let fileName = url.lastPathComponent
+        let token = TransferToken()
+        uploadToken = token
         uploadingName = fileName
         uploadProgress = 0
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName) { pct in
+                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName, token: token) { pct in
                     Task { @MainActor in uploadProgress = pct }
                 }
                 Task { @MainActor in
                     uploadingName = nil
+                    uploadToken = nil
                     statusMessage = L("文件已发送到 /sdcard/Download/Easycontrol/", "Sent to /sdcard/Download/Easycontrol/")
                     loadFiles()
                 }
             } catch {
                 Task { @MainActor in
                     uploadingName = nil
-                    statusMessage = error.localizedDescription
+                    uploadToken = nil
+                    if token.isCancelled {
+                        statusMessage = L("已取消发送", "Upload cancelled")
+                    } else {
+                        statusMessage = error.localizedDescription
+                    }
                 }
             }
         }

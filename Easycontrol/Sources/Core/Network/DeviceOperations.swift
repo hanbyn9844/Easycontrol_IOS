@@ -1,5 +1,41 @@
 import Foundation
 
+final class TransferToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _isCancelled = false
+    private var cancelAction: (() -> Void)?
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _isCancelled
+    }
+
+    func attachCancel(_ action: @escaping () -> Void) {
+        lock.lock()
+        if _isCancelled {
+            lock.unlock()
+            action()
+            return
+        }
+        cancelAction = action
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        if _isCancelled {
+            lock.unlock()
+            return
+        }
+        _isCancelled = true
+        let action = cancelAction
+        cancelAction = nil
+        lock.unlock()
+        action?()
+    }
+}
+
 private final class AdbSessionPool: @unchecked Sendable {
     static let shared = AdbSessionPool()
     private let lock = NSLock()
@@ -208,19 +244,22 @@ final class DeviceOperations {
         )
     }
 
-    func pushFile(data: Data, fileName: String, onProgress: ((Double) -> Void)? = nil) throws {
+    func pushFile(data: Data, fileName: String, token: TransferToken? = nil, onProgress: ((Double) -> Void)? = nil) throws {
         guard !fileName.isEmpty, !fileName.contains("/"), fileName != ".", fileName != ".." else {
             throw SocketError.writeFailed("Invalid filename")
         }
         let remotePath = "/sdcard/Download/Easycontrol/\(fileName)"
         try withOpCoreOrAdb(
             opCore: {
+                if token?.isCancelled == true { throw CancellationError() }
                 let (sock, _) = try sendOpCoreRequest(["op": "push", "path": remotePath], readTimeoutMs: 30000)
+                token?.attachCancel { sock.close() }
                 defer { sock.close() }
                 let chunkSize = 65536
                 var offset = 0
                 let total = max(1, data.count)
                 while offset < data.count {
+                    if token?.isCancelled == true { throw CancellationError() }
                     let count = min(chunkSize, data.count - offset)
                     var pkt = Data()
                     var countBE = Int32(count).bigEndian
@@ -230,13 +269,22 @@ final class DeviceOperations {
                     offset += count
                     onProgress?(Double(offset) / Double(total))
                 }
+                if token?.isCancelled == true { throw CancellationError() }
                 try sock.write(Data([0, 0, 0, 0]))
                 _ = try readOpCoreResponse(from: sock)
                 onProgress?(1.0)
             },
             adbFallback: { adb in
+                if token?.isCancelled == true { throw CancellationError() }
                 _ = try? adb.runAdbCmd("mkdir -p /sdcard/Download/Easycontrol")
-                try adb.pushFile(data: data, remotePath: remotePath, onProgress: onProgress)
+                do {
+                    try adb.pushFile(data: data, remotePath: remotePath, token: token, onProgress: onProgress)
+                } catch {
+                    if token?.isCancelled == true {
+                        try? adb.deleteFile(path: remotePath)
+                    }
+                    throw error
+                }
             }
         )
     }

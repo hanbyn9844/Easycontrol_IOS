@@ -18,6 +18,7 @@ struct MainView: View {
     @State private var isOperating = false
     @State private var uploadingName: String?
     @State private var uploadProgress: Double = 0
+    @State private var uploadToken: TransferToken?
     @State private var didAutoStart = false
 
     var body: some View {
@@ -122,6 +123,13 @@ struct MainView: View {
                         Text("\(Int(uploadProgress * 100))%")
                             .font(.caption.monospacedDigit())
                             .foregroundColor(AppTheme.onCardBackgroundSecond)
+                        Button(L("取消发送", "Cancel")) {
+                            uploadToken?.cancel()
+                            uploadingName = nil
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(AppTheme.alert)
+                        .padding(.top, 4)
                     }
                     .padding(22)
                     .frame(width: 260)
@@ -468,21 +476,29 @@ struct MainView: View {
             return
         }
         let fileName = url.lastPathComponent
+        let token = TransferToken()
+        uploadToken = token
         uploadingName = fileName
         uploadProgress = 0
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName) { pct in
+                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName, token: token) { pct in
                     Task { @MainActor in uploadProgress = pct }
                 }
                 Task { @MainActor in
                     uploadingName = nil
+                    uploadToken = nil
                     statusMessage = L("文件已发送到 /sdcard/Download/Easycontrol/", "Sent to /sdcard/Download/Easycontrol/")
                 }
             } catch {
                 Task { @MainActor in
                     uploadingName = nil
-                    statusMessage = "\(L("失败", "Failed")): \(error.localizedDescription)"
+                    uploadToken = nil
+                    if token.isCancelled {
+                        statusMessage = L("已取消发送", "Upload cancelled")
+                    } else {
+                        statusMessage = "\(L("失败", "Failed")): \(error.localizedDescription)"
+                    }
                 }
             }
         }

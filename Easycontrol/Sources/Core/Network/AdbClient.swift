@@ -372,8 +372,9 @@ final class AdbClient: @unchecked Sendable {
         return String(data: data, encoding: .utf8) ?? ""
     }
 
-    func pushFile(data: Data, remotePath: String, onProgress: ((Double) -> Void)? = nil) throws {
+    func pushFile(data: Data, remotePath: String, token: TransferToken? = nil, onProgress: ((Double) -> Void)? = nil) throws {
         let stream = try open(destination: "sync:")
+        token?.attachCancel { stream.close() }
         defer { stream.close() }
 
         let sendTarget = "\(remotePath),0777"
@@ -386,6 +387,7 @@ final class AdbClient: @unchecked Sendable {
         var offset = 0
         let total = max(1, data.count)
         while offset < data.count {
+            if token?.isCancelled == true { throw CancellationError() }
             let count = min(chunkSize, data.count - offset)
             var pkt = AdbProto.syncHeader(id: "DATA", arg: UInt32(count))
             pkt.append(data.subdata(in: offset..<(offset + count)))
@@ -393,6 +395,7 @@ final class AdbClient: @unchecked Sendable {
             offset += count
             onProgress?(Double(offset) / Double(total))
         }
+        if token?.isCancelled == true { throw CancellationError() }
 
         let mtime = UInt32(Date().timeIntervalSince1970)
         try stream.write(AdbProto.syncHeader(id: "DONE", arg: mtime))

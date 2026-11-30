@@ -1,0 +1,18 @@
+# 更新记录 (Changelog)
+
+## v1.0.1 (2026-11-30)
+- **默认端口修正**：将直连协议（OpCore）默认端口调整为 `35992`，OpCore 改版无线 ADB 默认端口调整为 `35991`。
+- **编译与并发安全修复**：修复 `RemoteSession` 中的异步闭合状态访问与 `try` 表达式语法问题，消除 `AudioDecoder` 指针生命周期警告，GitHub Actions macOS 云打包构建通过。
+- **文档结构调整**：将版本更新记录独立至 `update.md`，在 `README.md` 中补充完整的功能说明与底层实现细节。
+
+## v1.0.0 (2026-11-30)
+- **完整功能移植**：基于 Easycontrol Android 版完整移植为原生 SwiftUI iOS 客户端（`Easycontrol_IOS`）。
+- **双模式连接栈**：
+  - 实现 OpCore 直连协议（`OCR2` 多通道会话握手、`CMD_FPS`/`CMD_CONFIG` 配置、管理通道文件/命令操作）。
+  - 实现纯 Swift TCP ADB 协议栈（`CNXN`/`AUTH`/`OPEN`/`OKAY`/`WRTE`/`CLSE`）、RSA-2048 密钥对管理及自动推送启动 `easycontrol_server.jar`。
+- **音视频与外设转发**：
+  - `VideoToolbox` + `AVSampleBufferDisplayLayer` 硬件解码 H.264 / H.265。
+  - `AudioToolbox` + `AVAudioEngine` 低延迟解码播放 AAC 音频。
+  - 按需反向摄像头转发（`AVCaptureSession` + `VTCompressionSession` H.264）与麦克风转发（48kHz PCM16 + 增益调节）。
+- **交互与辅助工具**：多点触控、可吸附边缘「更多」悬浮球、导航栏控制、分离投屏、多会话最小化悬浮条、远程文件管理、本机 IP 查看与中英文切换。
+- **云打包流水线**：配置 XcodeGen（`project.yml`）与 GitHub Actions（`.github/workflows/build-ipa.yml`）自动生成未签名 `Easycontrol-unsigned.ipa`。

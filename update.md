@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.4 (2026-12-01)
+- **根治 Info.plist 被 XcodeGen 覆盖导致未全屏及构建时间未注入问题**：
+  - 移除 `project.yml` 中会重写 `Info.plist` 的 `info:` 块，改为直接指定 `INFOPLIST_FILE: Easycontrol/Info.plist` 与 `GENERATE_INFOPLIST_FILE: NO`。
+  - 完整保留 `UILaunchStoryboardName`（原生全面屏全分辨率显示）、权限描述及构建元数据。
+  - 将 CI 注入的 `BuildTime` 标准化为东八区北京时间格式 `YYYY-MM-DD HH:MM:SS (+08:00)`，并在打包阶段自动校验 `.app/Info.plist`。
+
 ## v1.0.3 (2026-11-30)
 - **原生全屏分辨率与 iOS 26+ 适配**：
   - 新增 `LaunchScreen.storyboard` 并配置 `UILaunchStoryboardName` 与 `arm64` 设备能力标识，彻底解决全面屏顶部/底部黑边缩放问题。

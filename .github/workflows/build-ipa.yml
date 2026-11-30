@@ -30,15 +30,16 @@ jobs:
             sips -z 1024 1024 "$ICON_DIR/AppIcon.png"
           fi
 
-      - name: Inject Build Metadata
-        run: |
-          BUILD_TIME=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
-          SHORT_SHA="${GITHUB_SHA::7}"
-          /usr/libexec/PlistBuddy -c "Set :BuildTime $BUILD_TIME" Easycontrol/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :BuildCommit $SHORT_SHA" Easycontrol/Info.plist
-
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Inject Build Metadata
+        run: |
+          BUILD_TIME=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S (+08:00)')
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "Injecting BuildTime=$BUILD_TIME BuildCommit=$SHORT_SHA"
+          /usr/libexec/PlistBuddy -c "Set :BuildTime $BUILD_TIME" Easycontrol/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :BuildCommit $SHORT_SHA" Easycontrol/Info.plist
 
       - name: Build unsigned xcarchive
         run: |
@@ -54,10 +55,20 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Package unsigned IPA
+      - name: Package & Verify unsigned IPA
         run: |
           mkdir -p build/Payload
           cp -R "build/Easycontrol.xcarchive/Products/Applications/Easycontrol.app" build/Payload/
+          python3 - <<'EOF'
+          import plistlib, sys
+          with open("build/Payload/Easycontrol.app/Info.plist", "rb") as f:
+              info = plistlib.load(f)
+          for k in ["CFBundleShortVersionString", "CFBundleVersion", "BuildTime", "BuildCommit", "UILaunchStoryboardName", "NSCameraUsageDescription"]:
+              print(f"{k}: {info.get(k)}")
+          assert info.get("UILaunchStoryboardName") == "LaunchScreen", "Missing UILaunchStoryboardName"
+          assert info.get("BuildTime") not in (None, "", "LocalDev"), "BuildTime not injected"
+          assert info.get("BuildCommit") not in (None, "", "dev"), "BuildCommit not injected"
+          EOF
           cd build
           zip -qry Easycontrol-unsigned.ipa Payload
 

@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.10 (2026-12-01)
+- **悬浮球全程零延迟跟手 + 靠边变身圆角竖条**：移除 `Button` 手势冲突，改用 `highPriorityGesture(DragGesture(minimumDistance: 0))` 并关闭拖动过程隐式动画，实现手指 1:1 跟随与放手即停；靠近左右边缘时平滑动画变身为半透明圆角竖条贴边停靠。
+- **连接画面渐显过渡**：保持加载遮罩直至分辨率、旋转方向与首帧画面就绪后，再平滑渐显呈现远程桌面，告别进入界面后的生硬跳变。
+- **主界面弹窗在按压位置智能弹出**：通过 `CardTouchOverlay` 精确捕获长按屏幕坐标，自动避开屏幕上下左右边界后就近弹出操作卡片。
+- **修复文件浏览与发送失败**：`DeviceOperations` 移除 JSON 斜杠转义、缩短直连管理超时并增加 `ADB` 端口自动回退；修复 `UIDocumentPickerViewController` 启用 `asCopy: true` 以解决无法读取文件问题。
+
 ## v1.0.9 (2026-12-01)
 - **修复刚连入黑屏问题**：改用 `AVSampleBufferDisplayLayer.sampleBufferRenderer` 与标准 `CMSampleTimingInfo` 调度，移除导致首帧 IDR 关键帧被误清空的 `flush()` 逻辑，并缓存最近关键帧在视图首次完成布局或恢复前台时自动重绘。
 - **丝滑自由拖拽悬浮球**：支持全屏任意位置跟手拖动、放手即停；仅当靠近屏幕左右边缘时自动平滑弹簧吸附并半隐藏，按设备记忆完整坐标 `(x, y, edge)`，下次重连自动还原。

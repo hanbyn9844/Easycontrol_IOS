@@ -315,9 +315,12 @@ struct RemoteFilesView: View {
     }
 
     private func uploadFile(url: URL) {
-        guard url.startAccessingSecurityScopedResource() else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
-        guard let data = try? Data(contentsOf: url) else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            statusMessage = L("无法读取所选文件", "Cannot read selected file")
+            return
+        }
         let fileName = url.lastPathComponent
         isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
@@ -374,7 +377,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
     let onPick: (URL) -> Void
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.delegate = context.coordinator
         return picker
     }

@@ -10,6 +10,7 @@ struct MainView: View {
     @State private var editingDevice: Device?
     @State private var cloningDevice: Device?
     @State private var actionMenuDevice: Device?
+    @State private var actionMenuAnchor: CGPoint = .zero
     @State private var browsingDevice: Device?
     @State private var pushTargetDevice: Device?
     @State private var showSettings = false
@@ -18,86 +19,101 @@ struct MainView: View {
     @State private var didAutoStart = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            AppTheme.background.ignoresSafeArea()
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                AppTheme.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                headerBar
+                VStack(spacing: 0) {
+                    headerBar
 
-                if !sessionManager.minimizedSessions.isEmpty {
-                    minimizedBar
-                }
+                    if !sessionManager.minimizedSessions.isEmpty {
+                        minimizedBar
+                    }
 
-                if store.devices.isEmpty {
-                    emptyState
-                } else {
-                    List {
-                        ForEach(store.devices) { device in
-                            deviceCard(device)
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                                .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button(role: .destructive) {
-                                        store.delete(device)
-                                    } label: {
-                                        Label(L("删除", "Delete"), systemImage: "trash")
+                    if store.devices.isEmpty {
+                        emptyState
+                    } else {
+                        List {
+                            ForEach(store.devices) { device in
+                                deviceCard(device)
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            store.delete(device)
+                                        } label: {
+                                            Label(L("删除", "Delete"), systemImage: "trash")
+                                        }
+
+                                        Button {
+                                            editingDevice = device
+                                        } label: {
+                                            Label(L("设置", "Settings"), systemImage: "slider.horizontal.3")
+                                        }
+                                        .tint(.blue)
                                     }
-
-                                    Button {
-                                        editingDevice = device
-                                    } label: {
-                                        Label(L("设置", "Settings"), systemImage: "slider.horizontal.3")
-                                    }
-                                    .tint(.blue)
-                                }
+                            }
+                        }
+                        .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
+                        .safeAreaInset(edge: .bottom) {
+                            Color.clear.frame(height: 96)
                         }
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .safeAreaInset(edge: .bottom) {
-                        Color.clear.frame(height: 96)
-                    }
+                }
+
+                // Floating Add Button
+                Button {
+                    showAddDevice = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(AppTheme.onButton)
+                        .frame(width: 60, height: 60)
+                        .background(AppTheme.button)
+                        .clipShape(Circle())
+                        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                }
+                .padding(.bottom, 32)
+
+                // Android-style Long-Press Device Action Dialog positioned at press point
+                if let target = actionMenuDevice {
+                    Color.black.opacity(0.32)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                actionMenuDevice = nil
+                            }
+                        }
+
+                    let menuWidth = min(300, max(240, geo.size.width - 32))
+                    let menuHeight: CGFloat = 224
+                    let localAnchor = CGPoint(
+                        x: actionMenuAnchor.x - geo.safeAreaInsets.leading,
+                        y: actionMenuAnchor.y - geo.safeAreaInsets.top
+                    )
+                    let pos = clampedMenuPosition(
+                        anchor: localAnchor,
+                        menuSize: CGSize(width: menuWidth, height: menuHeight),
+                        containerSize: geo.size
+                    )
+
+                    androidActionDialog(for: target, width: menuWidth)
+                        .position(x: pos.x, y: pos.y)
+                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                }
+
+                if isOperating {
+                    Color.black.opacity(0.3).ignoresSafeArea()
+                    ProgressView()
+                        .padding(24)
+                        .background(AppTheme.cardBackground)
+                        .cornerRadius(14)
                 }
             }
-
-            // Floating Add Button
-            Button {
-                showAddDevice = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundColor(AppTheme.onButton)
-                    .frame(width: 60, height: 60)
-                    .background(AppTheme.button)
-                    .clipShape(Circle())
-                    .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-            }
-            .padding(.bottom, 32)
-
-            // Android-style Long-Press Device Action Dialog ("干什么◔ ‸◔?")
-            if let target = actionMenuDevice {
-                Color.black.opacity(0.42)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            actionMenuDevice = nil
-                        }
-                    }
-
-                androidActionDialog(for: target)
-                    .transition(.scale(scale: 0.92).combined(with: .opacity))
-            }
-
-            if isOperating {
-                Color.black.opacity(0.3).ignoresSafeArea()
-                ProgressView()
-                    .padding(24)
-                    .background(AppTheme.cardBackground)
-                    .cornerRadius(14)
-            }
+            .animation(.spring(response: 0.24, dampingFraction: 0.84), value: actionMenuDevice?.uuid)
         }
-        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: actionMenuDevice?.uuid)
         .onAppear {
             if !didAutoStart {
                 didAutoStart = true
@@ -146,6 +162,28 @@ struct MainView: View {
         } message: {
             Text(statusMessage ?? "")
         }
+    }
+
+    private func clampedMenuPosition(
+        anchor: CGPoint,
+        menuSize: CGSize,
+        containerSize: CGSize
+    ) -> CGPoint {
+        let halfW = menuSize.width / 2
+        let halfH = menuSize.height / 2
+        let margin: CGFloat = 14
+        let minX = halfW + margin
+        let maxX = max(minX, containerSize.width - halfW - margin)
+        let x = min(max(minX, anchor.x), maxX)
+
+        let topBound = halfH + margin
+        let bottomBound = max(topBound, containerSize.height - halfH - margin)
+        // Prefer popping below finger; if too close to bottom, flip above finger
+        let preferBelowY = anchor.y + halfH - 20
+        let preferAboveY = anchor.y - halfH + 20
+        let rawY = (preferBelowY <= bottomBound) ? preferBelowY : preferAboveY
+        let y = min(max(topBound, rawY), bottomBound)
+        return CGPoint(x: x, y: y)
     }
 
     private var headerBar: some View {
@@ -284,17 +322,22 @@ struct MainView: View {
         .background(AppTheme.cardBackground)
         .cornerRadius(16)
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            sessionManager.startSession(for: device)
-        }
-        .onLongPressGesture(minimumDuration: 0.45) {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            actionMenuDevice = device
-        }
+        .overlay(
+            CardTouchOverlay(
+                trailingPassthroughWidth: 54,
+                onTap: {
+                    sessionManager.startSession(for: device)
+                },
+                onLongPress: { globalPt in
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    actionMenuAnchor = globalPt
+                    actionMenuDevice = device
+                }
+            )
+        )
     }
 
-    private func androidActionDialog(for device: Device) -> some View {
+    private func androidActionDialog(for device: Device, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L("干什么◔ ‸◔?", "Device Actions"))
                 .font(.headline)
@@ -340,11 +383,10 @@ struct MainView: View {
             }
         }
         .padding(18)
+        .frame(width: width)
         .background(AppTheme.cardBackground)
         .cornerRadius(18)
-        .shadow(color: .black.opacity(0.22), radius: 20, y: 6)
-        .padding(.horizontal, 36)
-        .frame(maxWidth: 380)
+        .shadow(color: .black.opacity(0.24), radius: 22, y: 8)
     }
 
     private func androidActionButton(
@@ -388,9 +430,12 @@ struct MainView: View {
     }
 
     private func pushFile(url: URL, to device: Device) {
-        guard url.startAccessingSecurityScopedResource() else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
-        guard let data = try? Data(contentsOf: url) else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            statusMessage = L("无法读取所选文件", "Cannot read selected file")
+            return
+        }
         let fileName = url.lastPathComponent
         isOperating = true
         DispatchQueue.global(qos: .userInitiated).async {
@@ -406,6 +451,66 @@ struct MainView: View {
                     statusMessage = "\(L("失败", "Failed")): \(error.localizedDescription)"
                 }
             }
+        }
+    }
+}
+
+private struct CardTouchOverlay: UIViewRepresentable {
+    let trailingPassthroughWidth: CGFloat
+    let onTap: () -> Void
+    let onLongPress: (CGPoint) -> Void
+
+    func makeUIView(context: Context) -> PassthroughTouchView {
+        let view = PassthroughTouchView()
+        view.backgroundColor = .clear
+        view.trailingPassthroughWidth = trailingPassthroughWidth
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.38
+
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(longPress)
+        return view
+    }
+
+    func updateUIView(_ uiView: PassthroughTouchView, context: Context) {
+        uiView.trailingPassthroughWidth = trailingPassthroughWidth
+        context.coordinator.onTap = onTap
+        context.coordinator.onLongPress = onLongPress
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap, onLongPress: onLongPress)
+    }
+
+    final class PassthroughTouchView: UIView {
+        var trailingPassthroughWidth: CGFloat = 54
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if point.x > bounds.width - trailingPassthroughWidth {
+                return nil
+            }
+            return super.hitTest(point, with: event)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var onTap: () -> Void
+        var onLongPress: (CGPoint) -> Void
+
+        init(onTap: @escaping () -> Void, onLongPress: @escaping (CGPoint) -> Void) {
+            self.onTap = onTap
+            self.onLongPress = onLongPress
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began, let view = recognizer.view else { return }
+            let pt = recognizer.location(in: view.window)
+            onLongPress(pt)
         }
     }
 }

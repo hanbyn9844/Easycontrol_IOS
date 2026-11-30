@@ -11,6 +11,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     @Published var isConnecting = true
     @Published var progressText = "正在连接…"
     @Published var isConnected = false
+    @Published var isVideoReady = false
     @Published var errorMessage: String?
     @Published var videoSize: CGSize = CGSize(width: 1080, height: 2400)
     @Published var showNavBar: Bool
@@ -38,6 +39,7 @@ final class RemoteSession: ObservableObject, Identifiable {
 
     func start() {
         isConnecting = true
+        isVideoReady = false
         errorMessage = nil
         let stream = ClientStream(device: device) { [weak self] text in
             Task { @MainActor in
@@ -112,6 +114,12 @@ final class RemoteSession: ObservableObject, Identifiable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
                 self?.sendPacket(ControlPacket.lightEvent(on: false))
             }
+        }
+
+        // Fallback reveal in case first frame callback is delayed on static screen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, !self.isClosed, self.isConnected, !self.isVideoReady else { return }
+            self.isVideoReady = true
         }
     }
 
@@ -190,7 +198,12 @@ final class RemoteSession: ObservableObject, Identifiable {
                 }
                 let csd0 = try stream.readFrameFromVideo()
                 let csd1 = useH265 ? nil : (try stream.readFrameFromVideo())
-                let decoder = VideoDecoder(useH265: useH265, displayLayer: layer, csd0: csd0, csd1: csd1)
+                let decoder = VideoDecoder(useH265: useH265, displayLayer: layer, csd0: csd0, csd1: csd1) { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.isClosed else { return }
+                        self.isVideoReady = true
+                    }
+                }
                 Task { @MainActor [weak self] in
                     self?.videoDecoder = decoder
                     decoder.replayLastKeyFrame()

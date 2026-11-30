@@ -14,10 +14,12 @@ final class VideoDecoder: @unchecked Sendable {
     private var vps: Data?
     private var lastKeyFrameNALUs: [Data]?
     private var hasDisplayedAnyFrame = false
+    private var onFirstFrame: (@Sendable () -> Void)?
 
-    init(useH265: Bool, displayLayer: AVSampleBufferDisplayLayer, csd0: Data, csd1: Data?) {
+    init(useH265: Bool, displayLayer: AVSampleBufferDisplayLayer, csd0: Data, csd1: Data?, onFirstFrame: (@Sendable () -> Void)? = nil) {
         self.useH265 = useH265
         self.displayLayer = displayLayer
+        self.onFirstFrame = onFirstFrame
 
         if csd0.count > 8 {
             parseParameterSets(from: csd0.subdata(in: 8..<csd0.count))
@@ -234,7 +236,11 @@ final class VideoDecoder: @unchecked Sendable {
                     renderer.enqueue(sampleBuffer)
                 }
             } else {
-                self.hasDisplayedAnyFrame = true
+                if !self.hasDisplayedAnyFrame {
+                    self.hasDisplayedAnyFrame = true
+                    self.onFirstFrame?()
+                    self.onFirstFrame = nil
+                }
             }
         }
     }

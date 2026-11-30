@@ -9,9 +9,10 @@ struct RemoteControlView: View {
     @State private var showLogSheet = false
     @State private var copiedLogTip = false
     @State private var inputText = ""
-    @State private var moreOffset: CGSize = .zero
+
     @State private var morePos: CGPoint = CGPoint(x: 34, y: 180)
-    @State private var moreEdge: Int = 1 // 0=free, -1=left, 1=right
+    @State private var moreOffset: CGSize = .zero
+    @State private var moreEdge: Int = 1 // 0=free, -1=left docked pill, 1=right docked pill
     @State private var isDraggingMore = false
     @State private var hasInitializedMorePos = false
 
@@ -43,25 +44,33 @@ struct RemoteControlView: View {
                     }
                 }
                 .ignoresSafeArea(edges: session.showNavBar ? [.top, .horizontal] : .all)
+                .opacity(session.isVideoReady ? 1 : 0)
+                .animation(.easeOut(duration: 0.28), value: session.isVideoReady)
 
-                // Draggable edge-snapping More button
-                if session.isConnected {
+                // Draggable floating ball (morphs into translucent rounded vertical pill when docked at edge)
+                if session.isConnected && session.isVideoReady {
                     moreFloatingButton(in: geo.size)
+                        .transition(.opacity)
                 }
 
                 // More Menu Drawer
                 if showMoreMenu {
                     Color.black.opacity(0.45)
                         .ignoresSafeArea()
-                        .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { showMoreMenu = false } }
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                                showMoreMenu = false
+                            }
+                        }
 
                     moreMenuCard
                         .transition(.scale(scale: 0.92).combined(with: .opacity))
                 }
 
-                // Connecting Overlay
-                if session.isConnecting {
+                // Connecting / Preparing Video Overlay
+                if (session.isConnecting || (session.isConnected && !session.isVideoReady)) && session.errorMessage == nil {
                     connectingOverlay
+                        .transition(.opacity)
                 }
 
                 // Error Overlay
@@ -69,6 +78,8 @@ struct RemoteControlView: View {
                     errorOverlay(err)
                 }
             }
+            .coordinateSpace(name: "remoteRoot")
+            .animation(.easeOut(duration: 0.25), value: session.isVideoReady)
             .onAppear {
                 if !hasInitializedMorePos {
                     hasInitializedMorePos = true
@@ -80,13 +91,13 @@ struct RemoteControlView: View {
                     let y = (savedY ?? 0) > 0 ? min(max(60, CGFloat(savedY!) * geo.size.height), geo.size.height - 80) : geo.size.height * 0.45
                     let x: CGFloat
                     if savedEdge == -1 {
-                        x = 21
+                        x = 7
                     } else if savedEdge == 1 {
-                        x = geo.size.width - 21
+                        x = max(7, geo.size.width - 7)
                     } else if let savedX, savedX > 0 {
-                        x = min(max(21, CGFloat(savedX) * geo.size.width), geo.size.width - 21)
+                        x = min(max(22, CGFloat(savedX) * geo.size.width), max(22, geo.size.width - 22))
                     } else {
-                        x = geo.size.width - 21
+                        x = max(7, geo.size.width - 7)
                     }
                     morePos = CGPoint(x: x, y: y)
                 }
@@ -136,69 +147,96 @@ struct RemoteControlView: View {
     }
 
     private func moreFloatingButton(in size: CGSize) -> some View {
-        let tuckedOffset: CGFloat = (!showMoreMenu && !isDraggingMore)
-            ? (moreEdge == -1 ? -14 : (moreEdge == 1 ? 14 : 0))
-            : 0
-        let curX = min(max(21, morePos.x + moreOffset.width), max(21, size.width - 21)) + tuckedOffset
-        let curY = min(max(60, morePos.y + moreOffset.height), max(60, size.height - 80))
+        let isDockedPill = (moreEdge != 0) && !isDraggingMore && !showMoreMenu
+        let width: CGFloat = isDockedPill ? 12 : 44
+        let height: CGFloat = isDockedPill ? 54 : 44
+        let corner: CGFloat = isDockedPill ? 6 : 22
+        let bgOpacity: Double = isDockedPill ? 0.45 : (isDraggingMore ? 0.94 : 0.85)
 
-        return Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                showMoreMenu.toggle()
+        let rawX = morePos.x + moreOffset.width
+        let rawY = morePos.y + moreOffset.height
+        let minX: CGFloat = isDockedPill ? 6 : 22
+        let maxX: CGFloat = isDockedPill ? max(6, size.width - 6) : max(22, size.width - 22)
+        let curX = min(max(minX, rawX), maxX)
+        let curY = min(max(60, rawY), max(60, size.height - 80))
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color(hex: 0x2E2E2E).opacity(bgOpacity))
+                .overlay(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .stroke(Color.white.opacity(isDockedPill ? 0.25 : 0.28), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(isDockedPill ? 0.2 : 0.35), radius: isDraggingMore ? 10 : 6, y: 2)
+
+            if isDockedPill {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color.white.opacity(0.75))
+                    .frame(width: 3, height: 22)
+            } else {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(.white)
-                .frame(width: 42, height: 42)
-                .background(Color(hex: 0x2E2E2E).opacity(isDraggingMore ? 0.95 : 0.85))
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(isDraggingMore ? 0.4 : 0.22), lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: isDraggingMore ? 10 : 6, y: 2)
-                .scaleEffect(isDraggingMore ? 1.12 : 1.0)
         }
+        .frame(width: width, height: height)
+        .scaleEffect(isDraggingMore ? 1.08 : 1.0)
+        .contentShape(Rectangle().inset(by: -12))
         .position(x: curX, y: curY)
-        .gesture(
-            DragGesture(minimumDistance: 2)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named("remoteRoot"))
                 .onChanged { value in
-                    if !isDraggingMore {
-                        withAnimation(.easeOut(duration: 0.12)) {
+                    let dist = hypot(value.translation.width, value.translation.height)
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        if dist > 4 && !isDraggingMore {
                             isDraggingMore = true
+                            moreEdge = 0
                         }
+                        moreOffset = value.translation
                     }
-                    moreOffset = value.translation
                 }
                 .onEnded { value in
-                    let maxX = max(21, size.width - 21)
+                    let dist = hypot(value.translation.width, value.translation.height)
+                    if dist < 6 && !isDraggingMore {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                            showMoreMenu.toggle()
+                        }
+                        moreOffset = .zero
+                        return
+                    }
+
+                    let maxFreeX = max(22, size.width - 22)
                     let maxY = max(60, size.height - 80)
-                    let rawX = min(max(21, morePos.x + value.translation.width), maxX)
-                    let rawY = min(max(60, morePos.y + value.translation.height), maxY)
-                    let snapThreshold: CGFloat = 46
+                    let dropX = min(max(22, morePos.x + value.translation.width), maxFreeX)
+                    let dropY = min(max(60, morePos.y + value.translation.height), maxY)
+                    let edgeThreshold: CGFloat = 38
 
                     let newEdge: Int
                     let finalX: CGFloat
-                    if rawX <= snapThreshold {
+                    if dropX <= edgeThreshold {
                         newEdge = -1
-                        finalX = 21
-                    } else if rawX >= size.width - snapThreshold {
+                        finalX = 6
+                    } else if dropX >= size.width - edgeThreshold {
                         newEdge = 1
-                        finalX = maxX
+                        finalX = max(6, size.width - 6)
                     } else {
                         newEdge = 0
-                        finalX = rawX
+                        finalX = dropX
                     }
 
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
                         isDraggingMore = false
                         moreEdge = newEdge
-                        morePos = CGPoint(x: finalX, y: rawY)
+                        morePos = CGPoint(x: finalX, y: dropY)
                         moreOffset = .zero
                     }
 
                     if !session.device.isTempDevice && size.width > 0 && size.height > 0 {
                         let key = "more_btn_\(session.device.uuid)"
                         UserDefaults.standard.set(Double(finalX / size.width), forKey: "\(key)_x")
-                        UserDefaults.standard.set(Double(rawY / size.height), forKey: "\(key)_y")
+                        UserDefaults.standard.set(Double(dropY / size.height), forKey: "\(key)_y")
                         UserDefaults.standard.set(newEdge, forKey: "\(key)_edge")
                     }
                 }
@@ -280,7 +318,7 @@ struct RemoteControlView: View {
             ProgressView()
                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 .scaleEffect(1.25)
-            Text(session.progressText)
+            Text(session.isConnected ? L("正在准备画面…", "Preparing display…") : session.progressText)
                 .font(.subheadline)
                 .foregroundColor(.white)
             Button(L("取消", "Cancel")) {

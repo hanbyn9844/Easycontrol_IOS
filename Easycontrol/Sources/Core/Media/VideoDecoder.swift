@@ -12,6 +12,8 @@ final class VideoDecoder: @unchecked Sendable {
     private var sps: Data?
     private var pps: Data?
     private var vps: Data?
+    private var lastKeyFrameNALUs: [Data]?
+    private var hasDisplayedAnyFrame = false
 
     init(useH265: Bool, displayLayer: AVSampleBufferDisplayLayer, csd0: Data, csd1: Data?) {
         self.useH265 = useH265
@@ -37,6 +39,7 @@ final class VideoDecoder: @unchecked Sendable {
 
             var videoNALUs: [Data] = []
             var paramsUpdated = false
+            var isKeyFrame = false
 
             for nalu in nalus {
                 guard let first = nalu.first else { continue }
@@ -46,14 +49,18 @@ final class VideoDecoder: @unchecked Sendable {
                     case 32: self.vps = nalu; paramsUpdated = true
                     case 33: self.sps = nalu; paramsUpdated = true
                     case 34: self.pps = nalu; paramsUpdated = true
-                    default: videoNALUs.append(nalu)
+                    default:
+                        if naluType >= 16 && naluType <= 21 { isKeyFrame = true }
+                        videoNALUs.append(nalu)
                     }
                 } else {
                     let naluType = first & 0x1F
                     switch naluType {
                     case 7: self.sps = nalu; paramsUpdated = true
                     case 8: self.pps = nalu; paramsUpdated = true
-                    default: videoNALUs.append(nalu)
+                    default:
+                        if naluType == 5 { isKeyFrame = true }
+                        videoNALUs.append(nalu)
                     }
                 }
             }
@@ -62,7 +69,17 @@ final class VideoDecoder: @unchecked Sendable {
                 self.rebuildFormatDescription()
             }
             guard !videoNALUs.isEmpty, let fmt = self.formatDescription else { return }
-            self.enqueueNALUs(videoNALUs, formatDescription: fmt)
+            if isKeyFrame || self.lastKeyFrameNALUs == nil {
+                self.lastKeyFrameNALUs = videoNALUs
+            }
+            self.enqueueNALUs(videoNALUs, formatDescription: fmt, isKeyFrame: isKeyFrame)
+        }
+    }
+
+    func replayLastKeyFrame() {
+        decodeQueue.async { [weak self] in
+            guard let self, let fmt = self.formatDescription, let nalus = self.lastKeyFrameNALUs else { return }
+            self.enqueueNALUs(nalus, formatDescription: fmt, isKeyFrame: true, forceFlushFirst: true)
         }
     }
 
@@ -138,7 +155,7 @@ final class VideoDecoder: @unchecked Sendable {
         }
     }
 
-    private func enqueueNALUs(_ nalus: [Data], formatDescription: CMVideoFormatDescription) {
+    private func enqueueNALUs(_ nalus: [Data], formatDescription: CMVideoFormatDescription, isKeyFrame: Bool, forceFlushFirst: Bool = false) {
         let totalLength = nalus.reduce(0) { $0 + 4 + $1.count }
         var avccData = Data(capacity: totalLength)
         for nalu in nalus {
@@ -168,6 +185,11 @@ final class VideoDecoder: @unchecked Sendable {
         }
         guard blockStatus == noErr, let blockBuffer else { return }
 
+        var timing = CMSampleTimingInfo(
+            duration: .invalid,
+            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+            decodeTimeStamp: .invalid
+        )
         var sampleBuffer: CMSampleBuffer?
         var sampleSize = totalLength
         let sampleStatus = CMSampleBufferCreateReady(
@@ -175,8 +197,8 @@ final class VideoDecoder: @unchecked Sendable {
             dataBuffer: blockBuffer,
             formatDescription: formatDescription,
             sampleCount: 1,
-            sampleTimingEntryCount: 0,
-            sampleTimingArray: nil,
+            sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing,
             sampleSizeEntryCount: 1,
             sampleSizeArray: &sampleSize,
             sampleBufferOut: &sampleBuffer
@@ -190,19 +212,29 @@ final class VideoDecoder: @unchecked Sendable {
                 Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
             )
+            if !isKeyFrame {
+                CFDictionarySetValue(
+                    dict,
+                    Unmanaged.passUnretained(kCMSampleAttachmentKey_DependsOnOthers).toOpaque(),
+                    Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
+                )
+            }
         }
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.displayLayer.status == .failed {
-                self.displayLayer.flush()
+            let renderer = self.displayLayer.sampleBufferRenderer
+            if forceFlushFirst || renderer.status == .failed {
+                renderer.flush()
             }
-            if self.displayLayer.isReadyForMoreMediaData {
-                self.displayLayer.enqueue(sampleBuffer)
+            renderer.enqueue(sampleBuffer)
+            if renderer.status == .failed {
+                renderer.flush()
+                if isKeyFrame {
+                    renderer.enqueue(sampleBuffer)
+                }
             } else {
-                // Keep latency minimal: flush stale queued frames if backed up
-                self.displayLayer.flush()
-                self.displayLayer.enqueue(sampleBuffer)
+                self.hasDisplayedAnyFrame = true
             }
         }
     }
@@ -210,7 +242,7 @@ final class VideoDecoder: @unchecked Sendable {
     func release() {
         decodeQueue.async { [weak self] in
             DispatchQueue.main.async {
-                self?.displayLayer.flushAndRemoveImage()
+                self?.displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true)
             }
         }
     }

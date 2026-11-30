@@ -4,6 +4,7 @@ import Combine
 @MainActor
 final class AppLogger: ObservableObject {
     static let shared = AppLogger()
+    nonisolated(unsafe) static var isEnabled: Bool = UserDefaults.standard.object(forKey: "enableLogging") as? Bool ?? false
 
     @Published private(set) var entries: [String] = []
     private let maxEntries = 400
@@ -17,12 +18,14 @@ final class AppLogger: ObservableObject {
     }
 
     nonisolated static func log(_ tag: String, _ message: String) {
+        guard isEnabled else { return }
         Task { @MainActor in
             shared.append(tag: tag, message: message)
         }
     }
 
     private func append(tag: String, message: String) {
+        guard Self.isEnabled else { return }
         let ts = formatter.string(from: Date())
         let line = "[\(ts)] [\(tag)] \(message)"
         entries.append(line)

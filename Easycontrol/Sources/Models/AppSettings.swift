@@ -18,10 +18,20 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: "appLanguage") }
     }
 
+    @Published var enableLogging: Bool {
+        didSet {
+            UserDefaults.standard.set(enableLogging, forKey: "enableLogging")
+            AppLogger.isEnabled = enableLogging
+        }
+    }
+
     private init() {
         self.autoRotate = UserDefaults.standard.object(forKey: "autoRotate") as? Bool ?? true
         let savedLang = UserDefaults.standard.string(forKey: "appLanguage") ?? "zh"
         self.language = AppLanguage(rawValue: savedLang) ?? .zh
+        let logEnabled = UserDefaults.standard.object(forKey: "enableLogging") as? Bool ?? false
+        self.enableLogging = logEnabled
+        AppLogger.isEnabled = logEnabled
     }
 
     func toggleLanguage() {

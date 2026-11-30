@@ -12,6 +12,7 @@ struct RemoteControlView: View {
     @State private var moreOffset: CGSize = .zero
     @State private var morePos: CGPoint = CGPoint(x: 34, y: 180)
     @State private var moreEdge: Int = 1 // 0=free, -1=left, 1=right
+    @State private var isDraggingMore = false
     @State private var hasInitializedMorePos = false
 
     var body: some View {
@@ -31,6 +32,9 @@ struct RemoteControlView: View {
                             if size.height > 0 {
                                 session.updateAdaptiveRatio(Float(size.width / size.height))
                             }
+                        },
+                        onLayerReady: {
+                            session.replayKeyFrameIfNeeded()
                         }
                     )
 
@@ -69,11 +73,21 @@ struct RemoteControlView: View {
                 if !hasInitializedMorePos {
                     hasInitializedMorePos = true
                     let key = "more_btn_\(session.device.uuid)"
-                    let savedY = UserDefaults.standard.double(forKey: "\(key)_y")
+                    let savedX = UserDefaults.standard.object(forKey: "\(key)_x") as? Double
+                    let savedY = UserDefaults.standard.object(forKey: "\(key)_y") as? Double
                     let savedEdge = UserDefaults.standard.object(forKey: "\(key)_edge") as? Int ?? 1
                     moreEdge = savedEdge
-                    let y = savedY > 0 ? min(max(60, savedY * geo.size.height), geo.size.height - 80) : geo.size.height * 0.45
-                    let x = savedEdge == -1 ? 24 : geo.size.width - 24
+                    let y = (savedY ?? 0) > 0 ? min(max(60, CGFloat(savedY!) * geo.size.height), geo.size.height - 80) : geo.size.height * 0.45
+                    let x: CGFloat
+                    if savedEdge == -1 {
+                        x = 21
+                    } else if savedEdge == 1 {
+                        x = geo.size.width - 21
+                    } else if let savedX, savedX > 0 {
+                        x = min(max(21, CGFloat(savedX) * geo.size.width), geo.size.width - 21)
+                    } else {
+                        x = geo.size.width - 21
+                    }
                     morePos = CGPoint(x: x, y: y)
                 }
             }
@@ -122,9 +136,12 @@ struct RemoteControlView: View {
     }
 
     private func moreFloatingButton(in size: CGSize) -> some View {
-        let tuckedOffset: CGFloat = (!showMoreMenu && moreOffset == .zero)
-            ? (moreEdge == -1 ? -16 : (moreEdge == 1 ? 16 : 0))
+        let tuckedOffset: CGFloat = (!showMoreMenu && !isDraggingMore)
+            ? (moreEdge == -1 ? -14 : (moreEdge == 1 ? 14 : 0))
             : 0
+        let curX = min(max(21, morePos.x + moreOffset.width), max(21, size.width - 21)) + tuckedOffset
+        let curY = min(max(60, morePos.y + moreOffset.height), max(60, size.height - 80))
+
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
                 showMoreMenu.toggle()
@@ -134,32 +151,53 @@ struct RemoteControlView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(.white)
                 .frame(width: 42, height: 42)
-                .background(Color(hex: 0x2E2E2E).opacity(0.85))
+                .background(Color(hex: 0x2E2E2E).opacity(isDraggingMore ? 0.95 : 0.85))
                 .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                .overlay(Circle().stroke(Color.white.opacity(isDraggingMore ? 0.4 : 0.22), lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: isDraggingMore ? 10 : 6, y: 2)
+                .scaleEffect(isDraggingMore ? 1.12 : 1.0)
         }
-        .position(
-            x: min(max(21, morePos.x + moreOffset.width), size.width - 21) + tuckedOffset,
-            y: min(max(60, morePos.y + moreOffset.height), size.height - 80)
-        )
+        .position(x: curX, y: curY)
         .gesture(
-            DragGesture()
+            DragGesture(minimumDistance: 2)
                 .onChanged { value in
+                    if !isDraggingMore {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            isDraggingMore = true
+                        }
+                    }
                     moreOffset = value.translation
                 }
                 .onEnded { value in
-                    let rawX = morePos.x + value.translation.width
-                    let rawY = min(max(60, morePos.y + value.translation.height), size.height - 80)
-                    let snapLeft = rawX < size.width / 2
-                    let newEdge = snapLeft ? -1 : 1
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                    let maxX = max(21, size.width - 21)
+                    let maxY = max(60, size.height - 80)
+                    let rawX = min(max(21, morePos.x + value.translation.width), maxX)
+                    let rawY = min(max(60, morePos.y + value.translation.height), maxY)
+                    let snapThreshold: CGFloat = 46
+
+                    let newEdge: Int
+                    let finalX: CGFloat
+                    if rawX <= snapThreshold {
+                        newEdge = -1
+                        finalX = 21
+                    } else if rawX >= size.width - snapThreshold {
+                        newEdge = 1
+                        finalX = maxX
+                    } else {
+                        newEdge = 0
+                        finalX = rawX
+                    }
+
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                        isDraggingMore = false
                         moreEdge = newEdge
-                        morePos = CGPoint(x: snapLeft ? 21 : size.width - 21, y: rawY)
+                        morePos = CGPoint(x: finalX, y: rawY)
                         moreOffset = .zero
                     }
-                    if !session.device.isTempDevice && size.height > 0 {
+
+                    if !session.device.isTempDevice && size.width > 0 && size.height > 0 {
                         let key = "more_btn_\(session.device.uuid)"
+                        UserDefaults.standard.set(Double(finalX / size.width), forKey: "\(key)_x")
                         UserDefaults.standard.set(Double(rawY / size.height), forKey: "\(key)_y")
                         UserDefaults.standard.set(newEdge, forKey: "\(key)_edge")
                     }

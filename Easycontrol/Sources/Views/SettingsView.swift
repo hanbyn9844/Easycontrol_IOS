@@ -43,7 +43,9 @@ struct SettingsView: View {
                             alertMessage = error.localizedDescription
                         }
                     }
-                    Button(L("连接诊断日志", "Connection Diagnostic Logs")) {
+                    Toggle(L("记录连接日志", "Connection Diagnostic Logging"), isOn: $settings.enableLogging)
+
+                    Button(L("查看诊断日志", "View Diagnostic Logs")) {
                         showLogSheet = true
                     }
                 }
@@ -252,16 +254,31 @@ struct AdbKeyView: View {
 struct DiagnosticLogView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var logger = AppLogger.shared
+    @ObservedObject private var settings = AppSettings.shared
     @State private var copied = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                Text(logger.fullText)
-                    .font(.system(size: 11, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .textSelection(.enabled)
+            VStack(spacing: 0) {
+                Toggle(L("开启连接日志记录", "Enable Connection Logging"), isOn: $settings.enableLogging)
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                    .background(Color(.secondarySystemBackground))
+
+                ScrollView {
+                    if logger.entries.isEmpty && !settings.enableLogging {
+                        Text(L("日志开关当前已关闭，开启后将记录连接诊断信息。", "Logging is disabled. Turn on the switch above to record connection logs."))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .padding(24)
+                    } else {
+                        Text(logger.fullText)
+                            .font(.system(size: 11, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                            .textSelection(.enabled)
+                    }
+                }
             }
             .navigationTitle(L("连接诊断日志", "Diagnostic Logs"))
             .navigationBarTitleDisplayMode(.inline)

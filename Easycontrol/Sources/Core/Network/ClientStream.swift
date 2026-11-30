@@ -55,12 +55,6 @@ final class ClientStream: @unchecked Sendable {
         if connectCancelled { throw SocketError.closed }
         if device.usesOpCore {
             progress("正在直连服务端口…")
-            do {
-                opCoreBrand = try DeviceOperations(device: device).readOpCoreBrand()
-                AppLogger.log("Stream", "OpCore brand='\(opCoreBrand)'")
-            } catch {
-                AppLogger.log("Stream", "OpCore brand lookup error (non-fatal): \(error.localizedDescription)")
-            }
             try checkCancelled()
             try connectOpCore()
         } else {
@@ -330,7 +324,9 @@ final class ClientStream: @unchecked Sendable {
 
     // MARK: - Stream Read / Write
     func readDeviceBrand() -> String {
-        if device.usesOpCore { return opCoreBrand }
+        if device.usesOpCore {
+            return (try? DeviceOperations(device: device).readOpCoreBrand()) ?? opCoreBrand
+        }
         return (try? adb?.runAdbCmd("getprop ro.product.brand")) ?? ""
     }
 

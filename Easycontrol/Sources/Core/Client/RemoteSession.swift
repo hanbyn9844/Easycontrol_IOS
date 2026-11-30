@@ -83,9 +83,14 @@ final class RemoteSession: ObservableObject, Identifiable {
         UIApplication.shared.isIdleTimerDisabled = true
 
         if !device.isTempDevice {
-            let brand = stream.readDeviceBrand()
-            if !brand.isEmpty {
-                DeviceStore.shared.updateBrand(uuid: device.uuid, brand: brand)
+            let uuid = device.uuid
+            DispatchQueue.global(qos: .utility).async {
+                let brand = stream.readDeviceBrand()
+                if !brand.isEmpty {
+                    Task { @MainActor in
+                        DeviceStore.shared.updateBrand(uuid: uuid, brand: brand)
+                    }
+                }
             }
         }
 
@@ -188,6 +193,7 @@ final class RemoteSession: ObservableObject, Identifiable {
                 let decoder = VideoDecoder(useH265: useH265, displayLayer: layer, csd0: csd0, csd1: csd1)
                 Task { @MainActor [weak self] in
                     self?.videoDecoder = decoder
+                    decoder.replayLastKeyFrame()
                 }
 
                 while !self.isClosed {
@@ -283,6 +289,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     func sendBack() { sendKey(ControlPacket.keycodeBack) }
     func sendHome() { sendKey(ControlPacket.keycodeHome) }
     func sendSwitch() { sendKey(ControlPacket.keycodeAppSwitch) }
+    func replayKeyFrameIfNeeded() { videoDecoder?.replayLastKeyFrame() }
 
     func updateAdaptiveRatio(_ ratio: Float) {
         guard !device.customResolutionOnConnect && device.changeResolutionOnRunning else { return }

@@ -8,14 +8,16 @@ struct VideoSurfaceView: UIViewRepresentable {
     let adaptiveCrop: Bool
     let onTouch: (UInt8, UInt8, Float, Float, Int32) -> Void
     let onViewportSize: (CGSize) -> Void
+    let onLayerReady: () -> Void
 
     func makeUIView(context: Context) -> TouchVideoUIView {
         let view = TouchVideoUIView()
-        view.attach(displayLayer: displayLayer)
         view.onTouch = onTouch
         view.onViewportSize = onViewportSize
+        view.onLayerReady = onLayerReady
         view.videoSize = videoSize
         view.adaptiveCrop = adaptiveCrop
+        view.attach(displayLayer: displayLayer)
         return view
     }
 
@@ -24,6 +26,8 @@ struct VideoSurfaceView: UIViewRepresentable {
         uiView.adaptiveCrop = adaptiveCrop
         uiView.onTouch = onTouch
         uiView.onViewportSize = onViewportSize
+        uiView.onLayerReady = onLayerReady
+        uiView.attach(displayLayer: displayLayer)
         uiView.setNeedsLayout()
     }
 }
@@ -34,9 +38,11 @@ final class TouchVideoUIView: UIView {
     var adaptiveCrop: Bool = false
     var onTouch: ((UInt8, UInt8, Float, Float, Int32) -> Void)?
     var onViewportSize: ((CGSize) -> Void)?
+    var onLayerReady: (() -> Void)?
 
     private var activeTouches: [ObjectIdentifier: (pointerId: UInt8, downTime: TimeInterval, lastPt: CGPoint)] = [:]
     private var lastReportedSize: CGSize = .zero
+    private var hasNotifiedLayerReady = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -49,12 +55,22 @@ final class TouchVideoUIView: UIView {
     }
 
     func attach(displayLayer: AVSampleBufferDisplayLayer) {
-        if attachedLayer !== displayLayer {
+        if attachedLayer !== displayLayer || displayLayer.superlayer !== layer {
             attachedLayer?.removeFromSuperlayer()
-            displayLayer.frame = bounds
+            displayLayer.frame = videoFrameInBounds()
             displayLayer.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
             layer.insertSublayer(displayLayer, at: 0)
             attachedLayer = displayLayer
+            if bounds.width > 0 && bounds.height > 0 {
+                onLayerReady?()
+            }
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil && bounds.width > 0 && bounds.height > 0 {
+            onLayerReady?()
         }
     }
 
@@ -67,9 +83,15 @@ final class TouchVideoUIView: UIView {
         attachedLayer?.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
         CATransaction.commit()
 
-        if bounds.size != lastReportedSize && bounds.width > 0 && bounds.height > 0 {
-            lastReportedSize = bounds.size
-            onViewportSize?(bounds.size)
+        if bounds.width > 0 && bounds.height > 0 {
+            if !hasNotifiedLayerReady {
+                hasNotifiedLayerReady = true
+                onLayerReady?()
+            }
+            if bounds.size != lastReportedSize {
+                lastReportedSize = bounds.size
+                onViewportSize?(bounds.size)
+            }
         }
     }
 

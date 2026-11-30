@@ -1,5 +1,8 @@
 # 更新记录 (Changelog)
 
+## v1.0.7 (2026-12-01)
+- **修复致命连接 Bug（`Socket closed`）**：`TcpSocket.connect()` 在创建系统 Socket 前错误检查了包含 `fd < 0` 的 `isClosed` 属性，导致所有新建连接未发起网络握手即立刻抛出 `Socket closed`；现已改为独立检查取消标志 `_isClosed`，并补充 DNS 与 `connect` 错误日志。
+
 ## v1.0.6 (2026-12-01)
 - **深浅色系统主题自适应**：`AppTheme` 全面接入系统 `Light/Dark` 动态配色，列表页、卡片、图标徽章及状态栏随系统白天/夜晚模式自动切换。
 - **项目主页与显示细节修正**：将「关于 -> 项目主页」链接更新为当前仓库 `https://github.com/hanbyn9844/Easycontrol_IOS`，并修复设备卡片端口号千分位逗号格式化显示问题。

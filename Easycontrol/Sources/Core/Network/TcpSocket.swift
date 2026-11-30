@@ -34,6 +34,12 @@ final class TcpSocket: @unchecked Sendable {
         return _isClosed || fd < 0
     }
 
+    private var isMarkedClosed: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _isClosed
+    }
+
     init() {}
 
     deinit {
@@ -61,7 +67,9 @@ final class TcpSocket: @unchecked Sendable {
         var res: UnsafeMutablePointer<addrinfo>?
         let status = getaddrinfo(cleanHost, String(port), &hints, &res)
         guard status == 0, let firstAddr = res else {
-            throw SocketError.invalidAddress("\(cleanHost):\(port)")
+            let gaiErr = String(cString: gai_strerror(status))
+            AppLogger.log("Socket", "DNS failed for \(endpointLabel): \(gaiErr)")
+            throw SocketError.invalidAddress("\(cleanHost):\(port) (\(gaiErr))")
         }
         defer { freeaddrinfo(res) }
 
@@ -69,7 +77,7 @@ final class TcpSocket: @unchecked Sendable {
         var ptr: UnsafeMutablePointer<addrinfo>? = firstAddr
 
         while let info = ptr {
-            if isClosed { throw SocketError.closed }
+            if isMarkedClosed { throw SocketError.closed }
             let sock = Darwin.socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
             if sock < 0 {
                 ptr = info.pointee.ai_next
@@ -81,12 +89,15 @@ final class TcpSocket: @unchecked Sendable {
 
             // Non-blocking connect with poll timeout
             let flags = fcntl(sock, F_GETFL, 0)
-            _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+            if flags >= 0 {
+                _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+            }
 
             let rc = Darwin.connect(sock, info.pointee.ai_addr, info.pointee.ai_addrlen)
             if rc == 0 {
-                _ = fcntl(sock, F_SETFL, flags)
+                if flags >= 0 { _ = fcntl(sock, F_SETFL, flags) }
                 attach(sock)
+                AppLogger.log("Socket", "Connected immediately to \(endpointLabel)")
                 return
             }
 
@@ -98,19 +109,27 @@ final class TcpSocket: @unchecked Sendable {
                     var len = socklen_t(MemoryLayout<Int32>.size)
                     getsockopt(sock, SOL_SOCKET, SO_ERROR, &soError, &len)
                     if soError == 0 {
-                        _ = fcntl(sock, F_SETFL, flags)
+                        if flags >= 0 { _ = fcntl(sock, F_SETFL, flags) }
                         attach(sock)
+                        AppLogger.log("Socket", "Connected to \(endpointLabel)")
                         return
                     } else {
-                        lastError = SocketError.connectionFailed(String(cString: strerror(soError)))
+                        let msg = String(cString: strerror(soError))
+                        AppLogger.log("Socket", "Connect failed \(endpointLabel): \(msg)")
+                        lastError = SocketError.connectionFailed(msg)
                     }
                 } else if pollRc == 0 {
+                    AppLogger.log("Socket", "Connect timeout \(endpointLabel)")
                     lastError = SocketError.timeout
                 } else {
-                    lastError = SocketError.connectionFailed(String(cString: strerror(errno)))
+                    let msg = String(cString: strerror(errno))
+                    AppLogger.log("Socket", "Poll error \(endpointLabel): \(msg)")
+                    lastError = SocketError.connectionFailed(msg)
                 }
             } else {
-                lastError = SocketError.connectionFailed(String(cString: strerror(errno)))
+                let msg = String(cString: strerror(errno))
+                AppLogger.log("Socket", "Connect errno \(endpointLabel): \(msg)")
+                lastError = SocketError.connectionFailed(msg)
             }
 
             Darwin.close(sock)

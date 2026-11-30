@@ -15,6 +15,8 @@ final class VideoDecoder: @unchecked Sendable {
     private var lastKeyFrameNALUs: [Data]?
     private var hasDisplayedAnyFrame = false
     private var onFirstFrame: (@Sendable () -> Void)?
+    private let queueLock = NSLock()
+    private var pendingFrames = 0
 
     init(useH265: Bool, displayLayer: AVSampleBufferDisplayLayer, csd0: Data, csd1: Data?, onFirstFrame: (@Sendable () -> Void)? = nil) {
         self.useH265 = useH265
@@ -34,8 +36,18 @@ final class VideoDecoder: @unchecked Sendable {
         guard frame.count > 8 else { return }
         let payload = frame.subdata(in: 8..<frame.count)
 
+        queueLock.lock()
+        pendingFrames += 1
+        let backlog = pendingFrames
+        queueLock.unlock()
+
         decodeQueue.async { [weak self] in
             guard let self else { return }
+            defer {
+                self.queueLock.lock()
+                self.pendingFrames -= 1
+                self.queueLock.unlock()
+            }
             let nalus = Self.splitAnnexBNALUs(payload)
             guard !nalus.isEmpty else { return }
 
@@ -69,6 +81,10 @@ final class VideoDecoder: @unchecked Sendable {
 
             if paramsUpdated {
                 self.rebuildFormatDescription()
+            }
+            // Drop excess non-keyframe backlog only if heavily congested, keeping latency near zero
+            if backlog > 6 && !isKeyFrame && !paramsUpdated {
+                return
             }
             guard !videoNALUs.isEmpty, let fmt = self.formatDescription else { return }
             if isKeyFrame || self.lastKeyFrameNALUs == nil {
@@ -187,11 +203,6 @@ final class VideoDecoder: @unchecked Sendable {
         }
         guard blockStatus == noErr, let blockBuffer else { return }
 
-        var timing = CMSampleTimingInfo(
-            duration: .invalid,
-            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
-            decodeTimeStamp: .invalid
-        )
         var sampleBuffer: CMSampleBuffer?
         var sampleSize = totalLength
         let sampleStatus = CMSampleBufferCreateReady(
@@ -199,8 +210,8 @@ final class VideoDecoder: @unchecked Sendable {
             dataBuffer: blockBuffer,
             formatDescription: formatDescription,
             sampleCount: 1,
-            sampleTimingEntryCount: 1,
-            sampleTimingArray: &timing,
+            sampleTimingEntryCount: 0,
+            sampleTimingArray: nil,
             sampleSizeEntryCount: 1,
             sampleSizeArray: &sampleSize,
             sampleBufferOut: &sampleBuffer

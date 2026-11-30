@@ -372,7 +372,7 @@ final class AdbClient: @unchecked Sendable {
         return String(data: data, encoding: .utf8) ?? ""
     }
 
-    func pushFile(data: Data, remotePath: String) throws {
+    func pushFile(data: Data, remotePath: String, onProgress: ((Double) -> Void)? = nil) throws {
         let stream = try open(destination: "sync:")
         defer { stream.close() }
 
@@ -384,12 +384,14 @@ final class AdbClient: @unchecked Sendable {
 
         let chunkSize = 15 * 1024
         var offset = 0
+        let total = max(1, data.count)
         while offset < data.count {
             let count = min(chunkSize, data.count - offset)
             var pkt = AdbProto.syncHeader(id: "DATA", arg: UInt32(count))
             pkt.append(data.subdata(in: offset..<(offset + count)))
             try stream.write(pkt)
             offset += count
+            onProgress?(Double(offset) / Double(total))
         }
 
         let mtime = UInt32(Date().timeIntervalSince1970)
@@ -402,6 +404,7 @@ final class AdbClient: @unchecked Sendable {
             let errBytes = errLen > 0 ? (try? stream.readExact(count: errLen)) ?? Data() : Data()
             throw SocketError.writeFailed("ADB push failed: \(String(data: errBytes, encoding: .utf8) ?? "")")
         }
+        onProgress?(1.0)
     }
 
     func listFiles(path: String) throws -> [RemoteEntry] {

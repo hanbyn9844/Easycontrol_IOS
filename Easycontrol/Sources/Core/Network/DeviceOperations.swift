@@ -1,5 +1,52 @@
 import Foundation
 
+private final class AdbSessionPool: @unchecked Sendable {
+    static let shared = AdbSessionPool()
+    private let lock = NSLock()
+    private var clients: [String: AdbClient] = [:]
+    private var unsupportedOpCore: Set<String> = []
+
+    func isOpCoreUnsupported(host: String, port: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return unsupportedOpCore.contains("\(host):\(port)")
+    }
+
+    func markOpCoreUnsupported(host: String, port: Int) {
+        lock.lock()
+        unsupportedOpCore.insert("\(host):\(port)")
+        lock.unlock()
+    }
+
+    func client(host: String, port: Int) throws -> AdbClient {
+        let key = "\(host):\(port)"
+        lock.lock()
+        if let existing = clients[key], !existing.isClosed {
+            lock.unlock()
+            return existing
+        }
+        lock.unlock()
+
+        let keyPair = try AdbKeyPair.loadOrGenerate()
+        AppLogger.log("DevOp", "Opening pooled ADB \(key)")
+        let fresh = try AdbClient(host: host, port: port, keyPair: keyPair, timeoutMs: 5000)
+
+        lock.lock()
+        clients[key]?.close()
+        clients[key] = fresh
+        lock.unlock()
+        return fresh
+    }
+
+    func invalidate(host: String, port: Int) {
+        let key = "\(host):\(port)"
+        lock.lock()
+        let old = clients.removeValue(forKey: key)
+        lock.unlock()
+        old?.close()
+    }
+}
+
 final class DeviceOperations {
     private let device: Device
 
@@ -7,7 +54,7 @@ final class DeviceOperations {
         self.device = device
     }
 
-    private func sendOpCoreRequest(_ payload: [String: Any], connectTimeoutMs: Int = 3500, readTimeoutMs: Int = 6000) throws -> (TcpSocket, [String: Any]) {
+    private func sendOpCoreRequest(_ payload: [String: Any], connectTimeoutMs: Int = 2500, readTimeoutMs: Int = 3000) throws -> (TcpSocket, [String: Any]) {
         guard device.usesOpCore else {
             throw SocketError.connectionFailed("OpCore unavailable in ADB mode")
         }
@@ -53,43 +100,48 @@ final class DeviceOperations {
         return obj
     }
 
-    private func adbClient() throws -> AdbClient {
-        let keyPair = try AdbKeyPair.loadOrGenerate()
-        AppLogger.log("DevOp", "Opening ADB fallback \(device.address):\(device.adbPort)")
-        return try AdbClient(host: device.address, port: device.adbPort, keyPair: keyPair, timeoutMs: 5000)
+    private func runAdbOperation<T>(_ block: (AdbClient) throws -> T) throws -> T {
+        do {
+            let client = try AdbSessionPool.shared.client(host: device.address, port: device.adbPort)
+            return try block(client)
+        } catch {
+            AdbSessionPool.shared.invalidate(host: device.address, port: device.adbPort)
+            let fresh = try AdbSessionPool.shared.client(host: device.address, port: device.adbPort)
+            return try block(fresh)
+        }
     }
 
     private func withOpCoreOrAdb<T>(opCore: () throws -> T, adbFallback: (AdbClient) throws -> T) throws -> T {
-        if device.usesOpCore {
+        if device.usesOpCore && !AdbSessionPool.shared.isOpCoreUnsupported(host: device.address, port: device.serverPort) {
             do {
                 return try opCore()
             } catch let opError {
+                AdbSessionPool.shared.markOpCoreUnsupported(host: device.address, port: device.serverPort)
                 guard device.adbPort > 0 && device.adbPort <= 65535 else {
                     throw opError
                 }
-                AppLogger.log("DevOp", "Trying ADB fallback on port \(device.adbPort) after OpCore error")
-                do {
-                    let adb = try adbClient()
-                    defer { adb.close() }
-                    return try adbFallback(adb)
-                } catch let adbError {
-                    throw SocketError.connectionFailed("直连管理失败(\(opError.localizedDescription))，ADB回退也失败(\(adbError.localizedDescription))")
-                }
+                AppLogger.log("DevOp", "OpCore mgmt unsupported/timed out, switching to pooled ADB:\(device.adbPort)")
+                return try runAdbOperation(adbFallback)
             }
-        } else {
-            let adb = try adbClient()
-            defer { adb.close() }
-            return try adbFallback(adb)
         }
+        return try runAdbOperation(adbFallback)
     }
 
     func readOpCoreBrand() throws -> String {
-        let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], connectTimeoutMs: 2500, readTimeoutMs: 2500)
-        defer { sock.close() }
-        guard (caps["version"] as? Int) == 1 else {
-            throw SocketError.readFailed("Unsupported OpCore management version")
+        if AdbSessionPool.shared.isOpCoreUnsupported(host: device.address, port: device.serverPort) {
+            return (try? runAdbOperation { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
         }
-        return caps["brand"] as? String ?? ""
+        do {
+            let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], connectTimeoutMs: 2000, readTimeoutMs: 2000)
+            defer { sock.close() }
+            guard (caps["version"] as? Int) == 1 else {
+                throw SocketError.readFailed("Unsupported OpCore management version")
+            }
+            return caps["brand"] as? String ?? ""
+        } catch {
+            AdbSessionPool.shared.markOpCoreUnsupported(host: device.address, port: device.serverPort)
+            return (try? runAdbOperation { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
+        }
     }
 
     func listLauncherPackages() throws -> [String] {
@@ -156,7 +208,7 @@ final class DeviceOperations {
         )
     }
 
-    func pushFile(data: Data, fileName: String) throws {
+    func pushFile(data: Data, fileName: String, onProgress: ((Double) -> Void)? = nil) throws {
         guard !fileName.isEmpty, !fileName.contains("/"), fileName != ".", fileName != ".." else {
             throw SocketError.writeFailed("Invalid filename")
         }
@@ -167,6 +219,7 @@ final class DeviceOperations {
                 defer { sock.close() }
                 let chunkSize = 65536
                 var offset = 0
+                let total = max(1, data.count)
                 while offset < data.count {
                     let count = min(chunkSize, data.count - offset)
                     var pkt = Data()
@@ -175,13 +228,15 @@ final class DeviceOperations {
                     pkt.append(data.subdata(in: offset..<(offset + count)))
                     try sock.write(pkt)
                     offset += count
+                    onProgress?(Double(offset) / Double(total))
                 }
                 try sock.write(Data([0, 0, 0, 0]))
                 _ = try readOpCoreResponse(from: sock)
+                onProgress?(1.0)
             },
             adbFallback: { adb in
                 _ = try? adb.runAdbCmd("mkdir -p /sdcard/Download/Easycontrol")
-                try adb.pushFile(data: data, remotePath: remotePath)
+                try adb.pushFile(data: data, remotePath: remotePath, onProgress: onProgress)
             }
         )
     }

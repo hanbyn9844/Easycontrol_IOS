@@ -43,10 +43,13 @@ struct SettingsView: View {
                             alertMessage = error.localizedDescription
                         }
                     }
-                    Toggle(L("记录连接日志", "Connection Diagnostic Logging"), isOn: $settings.enableLogging)
-
-                    Button(L("查看诊断日志", "View Diagnostic Logs")) {
-                        showLogSheet = true
+                    HStack {
+                        Button(L("查看诊断日志", "View Diagnostic Logs")) {
+                            showLogSheet = true
+                        }
+                        Spacer()
+                        Toggle("", isOn: $settings.enableLogging)
+                            .labelsHidden()
                     }
                 }
 

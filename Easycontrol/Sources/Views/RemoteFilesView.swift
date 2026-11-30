@@ -8,9 +8,12 @@ struct RemoteFilesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentPath: String = "/sdcard"
     @State private var entries: [RemoteEntry] = []
+    @State private var dirCache: [String: [RemoteEntry]] = [:]
     @State private var selectedNames: Set<String> = []
     @State private var isSelecting = false
     @State private var isLoading = false
+    @State private var uploadingName: String?
+    @State private var uploadProgress: Double = 0
     @State private var statusMessage: String?
     @State private var showUploadPicker = false
     @State private var previewURL: URL?
@@ -25,7 +28,27 @@ struct RemoteFilesView: View {
                     batchActionBar
                 }
 
-                if isLoading {
+                if let fileName = uploadingName {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("\(L("正在发送", "Sending")) \(fileName)")
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Text("\(Int(uploadProgress * 100))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.secondary)
+                        }
+                        ProgressView(value: uploadProgress)
+                            .progressViewStyle(.linear)
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .background(Color(.secondarySystemBackground))
+                }
+
+                if isLoading && entries.isEmpty {
                     Spacer()
                     ProgressView()
                     Spacer()
@@ -195,9 +218,15 @@ struct RemoteFilesView: View {
     }
 
     private func loadFiles() {
-        isLoading = true
         selectedNames.removeAll()
         let path = currentPath
+        if let cached = dirCache[path] {
+            entries = cached
+            isLoading = false
+        } else {
+            entries = []
+            isLoading = true
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let list = try DeviceOperations(device: device).listFiles(path: path)
@@ -206,13 +235,18 @@ struct RemoteFilesView: View {
                         return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
                     }
                 Task { @MainActor in
-                    entries = list
+                    dirCache[path] = list
+                    if currentPath == path {
+                        entries = list
+                    }
                     isLoading = false
                 }
             } catch {
                 Task { @MainActor in
                     isLoading = false
-                    statusMessage = "\(L("无法读取文件夹", "Failed to list")): \(error.localizedDescription)"
+                    if entries.isEmpty {
+                        statusMessage = "\(L("无法读取文件夹", "Failed to list")): \(error.localizedDescription)"
+                    }
                 }
             }
         }
@@ -322,18 +356,21 @@ struct RemoteFilesView: View {
             return
         }
         let fileName = url.lastPathComponent
-        isLoading = true
+        uploadingName = fileName
+        uploadProgress = 0
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName)
+                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName) { pct in
+                    Task { @MainActor in uploadProgress = pct }
+                }
                 Task { @MainActor in
-                    isLoading = false
+                    uploadingName = nil
                     statusMessage = L("文件已发送到 /sdcard/Download/Easycontrol/", "Sent to /sdcard/Download/Easycontrol/")
                     loadFiles()
                 }
             } catch {
                 Task { @MainActor in
-                    isLoading = false
+                    uploadingName = nil
                     statusMessage = error.localizedDescription
                 }
             }

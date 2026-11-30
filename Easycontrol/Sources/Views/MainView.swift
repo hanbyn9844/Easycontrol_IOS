@@ -16,6 +16,8 @@ struct MainView: View {
     @State private var showSettings = false
     @State private var statusMessage: String?
     @State private var isOperating = false
+    @State private var uploadingName: String?
+    @State private var uploadProgress: Double = 0
     @State private var didAutoStart = false
 
     var body: some View {
@@ -87,8 +89,8 @@ struct MainView: View {
                             }
                         }
 
-                    let menuWidth = min(300, max(240, geo.size.width - 32))
-                    let menuHeight: CGFloat = 224
+                    let menuWidth = min(340, max(280, geo.size.width - 28))
+                    let menuHeight: CGFloat = 248
                     let localAnchor = CGPoint(
                         x: actionMenuAnchor.x - geo.safeAreaInsets.leading,
                         y: actionMenuAnchor.y - geo.safeAreaInsets.top
@@ -101,10 +103,32 @@ struct MainView: View {
 
                     androidActionDialog(for: target, width: menuWidth)
                         .position(x: pos.x, y: pos.y)
-                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
 
-                if isOperating {
+                if let fileName = uploadingName {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        Text(L("正在发送文件", "Sending File"))
+                            .font(.headline)
+                            .foregroundColor(AppTheme.onCardBackground)
+                        Text(fileName)
+                            .font(.caption)
+                            .foregroundColor(AppTheme.onCardBackgroundSecond)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        ProgressView(value: uploadProgress)
+                            .progressViewStyle(.linear)
+                        Text("\(Int(uploadProgress * 100))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundColor(AppTheme.onCardBackgroundSecond)
+                    }
+                    .padding(22)
+                    .frame(width: 260)
+                    .background(AppTheme.cardBackground)
+                    .cornerRadius(16)
+                    .shadow(color: .black.opacity(0.2), radius: 14)
+                } else if isOperating {
                     Color.black.opacity(0.3).ignoresSafeArea()
                     ProgressView()
                         .padding(24)
@@ -169,19 +193,25 @@ struct MainView: View {
         menuSize: CGSize,
         containerSize: CGSize
     ) -> CGPoint {
-        let halfW = menuSize.width / 2
+        // Horizontally centered on screen
+        let x = containerSize.width / 2
         let halfH = menuSize.height / 2
-        let margin: CGFloat = 14
-        let minX = halfW + margin
-        let maxX = max(minX, containerSize.width - halfW - margin)
-        let x = min(max(minX, anchor.x), maxX)
+        let margin: CGFloat = 16
+        let clearance: CGFloat = 46
 
         let topBound = halfH + margin
         let bottomBound = max(topBound, containerSize.height - halfH - margin)
-        // Prefer popping below finger; if too close to bottom, flip above finger
-        let preferBelowY = anchor.y + halfH - 20
-        let preferAboveY = anchor.y - halfH + 20
-        let rawY = (preferBelowY <= bottomBound) ? preferBelowY : preferAboveY
+        // Pop below or above finger with generous clearance so finger never blocks the menu
+        let belowCenterY = anchor.y + clearance + halfH
+        let aboveCenterY = anchor.y - clearance - halfH
+        let rawY: CGFloat
+        if belowCenterY <= bottomBound {
+            rawY = belowCenterY
+        } else if aboveCenterY >= topBound {
+            rawY = aboveCenterY
+        } else {
+            rawY = (containerSize.height - anchor.y) > anchor.y ? belowCenterY : aboveCenterY
+        }
         let y = min(max(topBound, rawY), bottomBound)
         return CGPoint(x: x, y: y)
     }
@@ -338,13 +368,14 @@ struct MainView: View {
     }
 
     private func androidActionDialog(for device: Device, width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(L("干什么◔ ‸◔?", "Device Actions"))
+        VStack(spacing: 16) {
+            Text(device.name)
                 .font(.headline)
                 .foregroundColor(AppTheme.onCardBackground)
-                .padding(.horizontal, 4)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .center)
 
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 HStack(spacing: 14) {
                     androidActionButton(title: L("克隆", "Clone"), icon: "doc.on.doc") {
                         actionMenuDevice = nil
@@ -382,11 +413,11 @@ struct MainView: View {
                 }
             }
         }
-        .padding(18)
+        .padding(22)
         .frame(width: width)
         .background(AppTheme.cardBackground)
-        .cornerRadius(18)
-        .shadow(color: .black.opacity(0.24), radius: 22, y: 8)
+        .cornerRadius(20)
+        .shadow(color: .black.opacity(0.24), radius: 24, y: 8)
     }
 
     private func androidActionButton(
@@ -405,9 +436,9 @@ struct MainView: View {
             }
             .foregroundColor(fg)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .padding(.vertical, 14)
             .background(bg)
-            .cornerRadius(12)
+            .cornerRadius(13)
         }
     }
 
@@ -437,17 +468,20 @@ struct MainView: View {
             return
         }
         let fileName = url.lastPathComponent
-        isOperating = true
+        uploadingName = fileName
+        uploadProgress = 0
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName)
+                try DeviceOperations(device: device).pushFile(data: data, fileName: fileName) { pct in
+                    Task { @MainActor in uploadProgress = pct }
+                }
                 Task { @MainActor in
-                    isOperating = false
+                    uploadingName = nil
                     statusMessage = L("文件已发送到 /sdcard/Download/Easycontrol/", "Sent to /sdcard/Download/Easycontrol/")
                 }
             } catch {
                 Task { @MainActor in
-                    isOperating = false
+                    uploadingName = nil
                     statusMessage = "\(L("失败", "Failed")): \(error.localizedDescription)"
                 }
             }

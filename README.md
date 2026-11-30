@@ -1,6 +1,6 @@
 # 天鹰云控 (Easycontrol iOS)
 
-基于 Easycontrol（Android 版）完整移植的原生 iOS 远程控制客户端，使用 Swift / SwiftUI 结合苹果原生多媒体与网络框架构建，支持通过 **OpCore 直连协议（默认端口 `35992`）** 与 **无线 ADB（OpCore 改版默认端口 `35991`）** 高效控制远程安卓设备。
+原生 iOS 远程安卓设备控制客户端，使用 Swift / SwiftUI 结合苹果原生多媒体与网络框架独立实现，支持通过 **OpCore 直连协议（默认端口 `35992`）** 与 **无线 ADB（OpCore 改版默认端口 `35991`）** 高效控制远程安卓设备。
 
 > 版本迭代与历史变更请查看：[update.md](./update.md)
 

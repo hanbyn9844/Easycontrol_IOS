@@ -203,7 +203,7 @@ struct MainView: View {
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
                     Text("·")
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
-                    Text("\(device.address):\(device.usesOpCore ? device.serverPort : device.adbPort)")
+                    Text("\(device.address):\(String(device.usesOpCore ? device.serverPort : device.adbPort))")
                         .font(.caption.monospacedDigit())
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
                         .lineLimit(1)

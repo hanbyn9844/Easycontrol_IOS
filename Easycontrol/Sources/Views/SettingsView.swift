@@ -84,7 +84,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Link(L("项目主页", "Project Homepage"), destination: URL(string: "https://github.com/mingzhixian/Easycontrol")!)
+                    Link(L("项目主页", "Project Homepage"), destination: URL(string: "https://github.com/hanbyn9844/Easycontrol_IOS")!)
                 }
             }
             .navigationTitle(L("设置", "Settings"))

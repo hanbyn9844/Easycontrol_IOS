@@ -1,28 +1,41 @@
 import SwiftUI
+import UIKit
 
 enum AppTheme {
-    static let background = Color(hex: 0xF3F4F6)
-    static let onBackground = Color(hex: 0x242424)
-    static let onBackgroundSecond = Color(hex: 0x636564)
-    static let cardBackground = Color(hex: 0xFFFFFF)
-    static let onCardBackground = Color(hex: 0x000000)
-    static let onCardBackgroundSecond = Color(hex: 0x696969)
+    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(UIColor { trait in
+            let hex = (trait.userInterfaceStyle == .dark) ? dark : light
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255.0,
+                green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+                blue: CGFloat(hex & 0xFF) / 255.0,
+                alpha: 1.0
+            )
+        })
+    }
 
-    static let button = Color(hex: 0x2E2E2E)
-    static let onButton = Color(hex: 0xE0E0E0)
+    static let background = dynamic(light: 0xF3F4F6, dark: 0x000000)
+    static let onBackground = dynamic(light: 0x242424, dark: 0xF5F5F7)
+    static let onBackgroundSecond = dynamic(light: 0x636564, dark: 0x8E8E93)
+    static let cardBackground = dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let onCardBackground = dynamic(light: 0x000000, dark: 0xFFFFFF)
+    static let onCardBackgroundSecond = dynamic(light: 0x696969, dark: 0x98989D)
+
+    static let button = dynamic(light: 0x2E2E2E, dark: 0x2C2C2E)
+    static let onButton = dynamic(light: 0xE0E0E0, dark: 0xFFFFFF)
     static let alert = Color(hex: 0xCA5357)
     static let onAlert = Color(hex: 0xDED8D8)
 
     static let badgePairs: [(bg: Color, fg: Color)] = [
-        (Color(hex: 0xEBF7FF), Color(hex: 0x0D94FD)),
-        (Color(hex: 0xFDF0EF), Color(hex: 0xEE4F4B)),
-        (Color(hex: 0xFFEFEF), Color(hex: 0xDC0115)),
-        (Color(hex: 0xFFF2E9), Color(hex: 0xFE871E)),
-        (Color(hex: 0xE7FFF2), Color(hex: 0x03CE5E)),
-        (Color(hex: 0xEEEBFE), Color(hex: 0x8561FD)),
-        (Color(hex: 0xEAF4FE), Color(hex: 0x39A2FD)),
-        (Color(hex: 0xEAF0FE), Color(hex: 0x3A70FC)),
-        (Color(hex: 0xECF9FF), Color(hex: 0x10BEF1))
+        (dynamic(light: 0xEBF7FF, dark: 0x102A3D), Color(hex: 0x0D94FD)),
+        (dynamic(light: 0xFDF0EF, dark: 0x3D1B1A), Color(hex: 0xEE4F4B)),
+        (dynamic(light: 0xFFEFEF, dark: 0x3D1418), Color(hex: 0xDC0115)),
+        (dynamic(light: 0xFFF2E9, dark: 0x3D2614), Color(hex: 0xFE871E)),
+        (dynamic(light: 0xE7FFF2, dark: 0x113622), Color(hex: 0x03CE5E)),
+        (dynamic(light: 0xEEEBFE, dark: 0x261D40), Color(hex: 0x8561FD)),
+        (dynamic(light: 0xEAF4FE, dark: 0x132B40), Color(hex: 0x39A2FD)),
+        (dynamic(light: 0xEAF0FE, dark: 0x152540), Color(hex: 0x3A70FC)),
+        (dynamic(light: 0xECF9FF, dark: 0x10313D), Color(hex: 0x10BEF1))
     ]
 
     static func badgeColors(for uuid: String) -> (bg: Color, fg: Color) {

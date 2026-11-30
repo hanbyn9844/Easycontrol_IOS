@@ -50,10 +50,12 @@ final class RemoteSession: ObservableObject, Identifiable {
             guard let self else { return }
             do {
                 try stream.connect()
+                AppLogger.log("Session", "stream.connect() succeeded for \(device.name)")
                 Task { @MainActor [weak self] in
                     self?.onConnected(stream: stream)
                 }
             } catch {
+                AppLogger.log("Session", "stream.connect() failed: \(error.localizedDescription)")
                 stream.close()
                 Task { @MainActor [weak self] in
                     guard let self, !self.isClosed else { return }
@@ -162,8 +164,9 @@ final class RemoteSession: ObservableObject, Identifiable {
                     }
                 }
             } catch {
+                AppLogger.log("MainIn", "Main reader error: \(error.localizedDescription)")
                 Task { @MainActor [weak self] in
-                    self?.handleStreamDisconnected(reason: error.localizedDescription)
+                    self?.handleStreamDisconnected(reason: "MainIn: \(error.localizedDescription)")
                 }
             }
         }
@@ -192,8 +195,9 @@ final class RemoteSession: ObservableObject, Identifiable {
                     decoder.decode(frame: frame)
                 }
             } catch {
+                AppLogger.log("VideoIn", "Video reader error: \(error.localizedDescription)")
                 Task { @MainActor [weak self] in
-                    self?.handleStreamDisconnected(reason: error.localizedDescription)
+                    self?.handleStreamDisconnected(reason: "VideoIn: \(error.localizedDescription)")
                 }
             }
         }
@@ -245,8 +249,9 @@ final class RemoteSession: ObservableObject, Identifiable {
             do {
                 try stream.writeToMain(data)
             } catch {
+                AppLogger.log("MainIn", "Main reader error: \(error.localizedDescription)")
                 Task { @MainActor [weak self] in
-                    self?.handleStreamDisconnected(reason: error.localizedDescription)
+                    self?.handleStreamDisconnected(reason: "MainIn: \(error.localizedDescription)")
                 }
             }
         }
@@ -332,6 +337,7 @@ final class RemoteSession: ObservableObject, Identifiable {
 
     private func handleStreamDisconnected(reason: String) {
         guard !isClosed else { return }
+        AppLogger.log("Session", "Disconnected unexpectedly: \(reason)")
         let shouldReconnect = device.reconnectOnClose
         close(userInitiated: false)
         if shouldReconnect {

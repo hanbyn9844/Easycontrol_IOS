@@ -51,13 +51,15 @@ final class ClientStream: @unchecked Sendable {
     }
 
     func connect() throws {
+        AppLogger.log("Stream", "connect() start mode=\(device.usesOpCore ? "OpCore" : "ADB") host=\(device.address) serverPort=\(device.serverPort) adbPort=\(device.adbPort)")
         if connectCancelled { throw SocketError.closed }
         if device.usesOpCore {
             progress("正在直连服务端口…")
             do {
                 opCoreBrand = try DeviceOperations(device: device).readOpCoreBrand()
+                AppLogger.log("Stream", "OpCore brand='\(opCoreBrand)'")
             } catch {
-                // Brand lookup is non-fatal; continue if direct stream succeeds
+                AppLogger.log("Stream", "OpCore brand lookup error (non-fatal): \(error.localizedDescription)")
             }
             try checkCancelled()
             try connectOpCore()
@@ -96,12 +98,15 @@ final class ClientStream: @unchecked Sendable {
 
                 try main.connect(host: device.address, port: device.serverPort, timeoutMs: 7500)
                 try main.write(sessionHeader(type: 0, sid: sid))
+                AppLogger.log("OpCore", "main connected sid=\(sid)")
 
                 try video.connect(host: device.address, port: device.serverPort, timeoutMs: 7500)
                 try video.write(sessionHeader(type: 1, sid: sid))
+                AppLogger.log("OpCore", "video connected sid=\(sid)")
 
                 try audio.connect(host: device.address, port: device.serverPort, timeoutMs: 7500)
                 try audio.write(sessionHeader(type: 2, sid: sid))
+                AppLogger.log("OpCore", "audio connected sid=\(sid)")
 
                 main.setTcpNoDelay(true)
                 video.setTcpNoDelay(true)
@@ -109,9 +114,11 @@ final class ClientStream: @unchecked Sendable {
                 main.setSendBufferSize(64 * 1024)
 
                 try configureOpCoreSession(main: main, sid: sid)
+                AppLogger.log("OpCore", "configureOpCoreSession sent")
                 socketTransport = true
                 return
             } catch {
+                AppLogger.log("OpCore", "attempt \(attempt) failed: \(error.localizedDescription)")
                 lastError = error
                 closeSockets()
                 if CFAbsoluteTimeGetCurrent() - start >= 1.5 { break }
@@ -161,14 +168,17 @@ final class ClientStream: @unchecked Sendable {
 
     // MARK: - ADB + Direct ADB Forward Port Connection
     private func connectAdbSession() throws {
+        AppLogger.log("ADB", "Trying direct shell sockets on \(device.address):\(Device.adbForwardPort)")
         progress("正在直连服务端口…")
         let directResult = tryShellSockets(port: Device.adbForwardPort)
+        AppLogger.log("ADB", "tryShellSockets result=\(directResult)")
         if directResult == .connected {
             return
         }
 
         progress("正在连接 ADB…")
         let keyPair = try AdbKeyPair.loadOrGenerate()
+        AppLogger.log("ADB", "Opening ADB TCP \(device.address):\(device.adbPort)")
         let client = try AdbClient(host: device.address, port: device.adbPort, keyPair: keyPair, timeoutMs: 8000)
         self.adb = client
         try checkCancelled()

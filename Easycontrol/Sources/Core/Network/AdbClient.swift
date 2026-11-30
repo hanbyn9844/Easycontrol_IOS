@@ -253,6 +253,7 @@ final class AdbClient: @unchecked Sendable {
     }
 
     private func handshake() throws {
+        AppLogger.log("ADB", "Sending CNXN")
         try socket.write(AdbProto.message(
             cmd: AdbProto.cmdCnxn,
             arg0: AdbProto.connectVersion,
@@ -263,11 +264,14 @@ final class AdbClient: @unchecked Sendable {
         var sentPublicKey = false
         while true {
             let msg = try readAdbMessage()
+            AppLogger.log("ADB", "Handshake recv cmd=0x\(String(msg.cmd, radix: 16)) arg0=\(msg.arg0) len=\(msg.payload.count)")
             if msg.cmd == AdbProto.cmdCnxn {
+                AppLogger.log("ADB", "Handshake CNXN OK: \(String(data: msg.payload, encoding: .utf8) ?? "")")
                 return
             } else if msg.cmd == AdbProto.cmdAuth && msg.arg0 == AdbProto.authTypeToken {
                 if !sentPublicKey {
                     let sig = try keyPair.signPayload(msg.payload)
+                    AppLogger.log("ADB", "Sending AUTH_SIGNATURE len=\(sig.count)")
                     try socket.write(AdbProto.message(
                         cmd: AdbProto.cmdAuth,
                         arg0: AdbProto.authTypeSignature,
@@ -276,6 +280,7 @@ final class AdbClient: @unchecked Sendable {
                     ))
                     sentPublicKey = true
                 } else {
+                    AppLogger.log("ADB", "Sending AUTH_RSA_PUBLIC len=\(keyPair.publicKeyBytes.count)")
                     try socket.write(AdbProto.message(
                         cmd: AdbProto.cmdAuth,
                         arg0: AdbProto.authTypeRsaPublic,
@@ -284,6 +289,7 @@ final class AdbClient: @unchecked Sendable {
                     ))
                 }
             } else {
+                AppLogger.log("ADB", "Unexpected handshake cmd=0x\(String(msg.cmd, radix: 16))")
                 throw SocketError.connectionFailed("Unexpected ADB handshake cmd: \(msg.cmd)")
             }
         }

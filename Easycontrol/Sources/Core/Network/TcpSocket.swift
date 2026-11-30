@@ -23,6 +23,7 @@ enum SocketError: LocalizedError {
 
 final class TcpSocket: @unchecked Sendable {
     private var fd: Int32 = -1
+    private var endpointLabel: String = ""
     private let stateLock = NSLock()
     private let writeLock = NSLock()
     private var _isClosed = false
@@ -41,6 +42,8 @@ final class TcpSocket: @unchecked Sendable {
 
     func connect(host: String, port: Int, timeoutMs: Int = 5000) throws {
         let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.endpointLabel = "\(cleanHost):\(port)"
+        AppLogger.log("Socket", "Connecting to \(endpointLabel) (timeout=\(timeoutMs)ms)")
         guard !cleanHost.isEmpty, port > 0, port <= 65535 else {
             throw SocketError.invalidAddress("\(host):\(port)")
         }
@@ -200,9 +203,12 @@ final class TcpSocket: @unchecked Sendable {
                 let n = Darwin.recv(sock, base.advanced(by: totalRead), count - totalRead, 0)
                 if n < 0 {
                     if errno == EINTR { continue }
-                    throw SocketError.readFailed(String(cString: strerror(errno)))
+                    let errMsg = String(cString: strerror(errno))
+                    AppLogger.log("Socket", "recv error on \(endpointLabel): \(errMsg)")
+                    throw SocketError.readFailed("\(endpointLabel): \(errMsg)")
                 }
                 if n == 0 {
+                    AppLogger.log("Socket", "EOF (peer closed) on \(endpointLabel) while reading \(count)B (got \(totalRead)B)")
                     throw SocketError.closed
                 }
                 totalRead += n

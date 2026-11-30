@@ -1,5 +1,8 @@
 # 更新记录 (Changelog)
 
+## v1.0.5 (2026-12-01)
+- **内置连接诊断日志**：新增 `AppLogger`，全程记录 Socket 连接、OpCore/ADB 握手、读写异常与会话断开原因；在连接失败弹窗及「设置 -> 连接诊断日志」均提供一键查看与复制功能，方便精准定位连接问题。
+
 ## v1.0.4 (2026-12-01)
 - **根治 Info.plist 被 XcodeGen 覆盖导致未全屏及构建时间未注入问题**：
   - 移除 `project.yml` 中会重写 `Info.plist` 的 `info:` 块，改为直接指定 `INFOPLIST_FILE: Easycontrol/Info.plist` 与 `GENERATE_INFOPLIST_FILE: NO`。

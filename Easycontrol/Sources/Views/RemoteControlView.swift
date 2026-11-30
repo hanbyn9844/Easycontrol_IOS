@@ -6,6 +6,8 @@ struct RemoteControlView: View {
 
     @State private var showMoreMenu = false
     @State private var showInputSheet = false
+    @State private var showLogSheet = false
+    @State private var copiedLogTip = false
     @State private var inputText = ""
     @State private var moreOffset: CGSize = .zero
     @State private var morePos: CGPoint = CGPoint(x: 34, y: 180)
@@ -72,6 +74,9 @@ struct RemoteControlView: View {
         .statusBarHidden(true)
         .sheet(isPresented: $showInputSheet) {
             inputTextSheet
+        }
+        .sheet(isPresented: $showLogSheet) {
+            DiagnosticLogView()
         }
     }
 
@@ -261,6 +266,29 @@ struct RemoteControlView: View {
                 .padding(.vertical, 9)
                 .background(Color.white)
                 .cornerRadius(10)
+            }
+
+            HStack(spacing: 12) {
+                Button(copiedLogTip ? L("已复制日志", "Copied") : L("复制日志", "Copy Log")) {
+                    UIPasteboard.general.string = AppLogger.shared.fullText
+                    copiedLogTip = true
+                }
+                .font(.caption.weight(.medium))
+                .foregroundColor(.white.opacity(0.85))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Color.white.opacity(0.12))
+                .cornerRadius(8)
+
+                Button(L("查看日志", "View Log")) {
+                    showLogSheet = true
+                }
+                .font(.caption.weight(.medium))
+                .foregroundColor(.white.opacity(0.85))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Color.white.opacity(0.12))
+                .cornerRadius(8)
             }
         }
         .padding(24)

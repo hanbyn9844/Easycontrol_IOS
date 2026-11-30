@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var showIPSheet = false
     @State private var showKeySheet = false
+    @State private var showLogSheet = false
     @State private var alertMessage: String?
 
     var body: some View {
@@ -41,6 +42,9 @@ struct SettingsView: View {
                         } catch {
                             alertMessage = error.localizedDescription
                         }
+                    }
+                    Button(L("连接诊断日志", "Connection Diagnostic Logs")) {
+                        showLogSheet = true
                     }
                 }
 
@@ -92,6 +96,7 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showIPSheet) { LocalIPView() }
             .sheet(isPresented: $showKeySheet) { AdbKeyView() }
+            .sheet(isPresented: $showLogSheet) { DiagnosticLogView() }
             .alert(L("提示", "Notice"), isPresented: Binding(
                 get: { alertMessage != nil },
                 set: { if !$0 { alertMessage = nil } }
@@ -239,6 +244,40 @@ struct AdbKeyView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMsg ?? "")
+            }
+        }
+    }
+}
+
+struct DiagnosticLogView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var logger = AppLogger.shared
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(logger.fullText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .textSelection(.enabled)
+            }
+            .navigationTitle(L("连接诊断日志", "Diagnostic Logs"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("关闭", "Close")) { dismiss() }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(L("清空", "Clear")) {
+                        logger.clear()
+                    }
+                    Button(copied ? L("已复制", "Copied") : L("复制", "Copy")) {
+                        UIPasteboard.general.string = logger.fullText
+                        copied = true
+                    }
+                }
             }
         }
     }

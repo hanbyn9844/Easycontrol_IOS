@@ -56,7 +56,7 @@ struct DeviceDetailView: View {
                     HStack {
                         Text(device.isDirectService ? L("直连端口", "Direct Port") : L("ADB 端口", "ADB Port"))
                         Spacer()
-                        TextField("5555", text: $portText)
+                        TextField(device.isDirectService ? "35992" : "35991", text: $portText)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 90)

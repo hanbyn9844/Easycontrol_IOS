@@ -3,7 +3,8 @@ import Foundation
 struct Device: Identifiable, Codable, Equatable, Hashable {
     static let typeNetwork = 1
     static let adbForwardPort = 25166
-    static let defaultOpCorePort = 5555
+    static let defaultOpCorePort = 35992
+    static let defaultAdbPort = 35991
 
     var id: String { uuid }
     let uuid: String
@@ -11,7 +12,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
     var name: String
     var address: String = ""
     var startApp: String = ""
-    var adbPort: Int = 5555
+    var adbPort: Int = Device.defaultAdbPort
     var serverPort: Int = Device.defaultOpCorePort
 
     var listenClip: Bool = true

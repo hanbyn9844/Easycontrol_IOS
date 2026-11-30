@@ -1,12 +1,12 @@
 # 天鹰云控 (Easycontrol iOS)
 
-基于 Easycontrol Android 版完整移植的 iOS 客户端，支持 **直连协议（默认端口 `5555`）** 与 **无线 ADB（默认端口 `5555`）** 控制远程安卓设备。
+基于 Easycontrol Android 版完整移植的 iOS 客户端，支持 **直连协议（默认端口 `35992`）** 与 **无线 ADB（OpCore 改版默认端口 `35991`）** 控制远程安卓设备。
 
 ## 功能特性
 
 - **双模式连接**：
-  - **直连模式（OpCore，默认端口 `5555`）**：低延迟三通道直连（控制/视频/音频），支持实时帧率与码率配置、单应用投屏、品牌识别、管理通道文件浏览/推送/拉取。
-  - **ADB 模式（TCP ADB，默认端口 `5555`）**：内置纯 Swift ADB 协议栈与 RSA-2048 密钥对管理，自动推送并启动 `easycontrol_server.jar`，优先尝试直连服务端口，失败自动回退 ADB 转发。
+  - **直连模式（OpCore，默认端口 `35992`）**：低延迟三通道直连（控制/视频/音频），支持实时帧率与码率配置、单应用投屏、品牌识别、管理通道文件浏览/推送/拉取。
+  - **ADB 模式（TCP ADB，默认端口 `35991`）**：内置纯 Swift ADB 协议栈与 RSA-2048 密钥对管理，自动推送并启动 `easycontrol_server.jar`，优先尝试直连服务端口，失败自动回退 ADB 转发。
 - **硬件级低延迟编解码**：
   - **VideoToolbox + AVSampleBufferDisplayLayer**：原生硬件解码 H.264 / H.265（HEVC），零拷贝 GPU 渲染。
   - **AudioToolbox + AVAudioEngine**：原生低延迟 AAC 音频解码播放。
@@ -29,8 +29,11 @@
 
 ## 更新记录 (Changelog)
 
+### v1.0.1 (2026-11-30)
+- 调整默认端口配置：直连协议（OpCore）默认端口更新为 `35992`，OpCore 改版 ADB 默认端口更新为 `35991`。
+
 ### v1.0.0 (2026-11-30)
 - 完成 Easycontrol Android 核心功能向 iOS（SwiftUI + VideoToolbox + AudioToolbox）的完整移植。
-- 支持直连协议（默认端口 `5555`）与无线 ADB（默认端口 `5555`）双模式连接。
+- 支持直连协议与无线 ADB 双模式连接。
 - 实现 H.264/H.265 硬件解码、AAC 音频解码、反向摄像头/麦克风按需转发、剪切板同步、远程文件管理与多会话最小化。
 - 配置 GitHub Actions 自动构建未签名 IPA 云打包流水线。

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RemoteControlView: View {
     @ObservedObject var session: RemoteSession
+    @ObservedObject private var sessionManager = SessionManager.shared
     @ObservedObject var settings = AppSettings.shared
 
     @State private var showMoreMenu = false
@@ -76,6 +77,22 @@ struct RemoteControlView: View {
                 // Error Overlay
                 if let err = session.errorMessage {
                     errorOverlay(err)
+                }
+
+                // Toast Banner
+                if let toast = session.toastMessage {
+                    VStack {
+                        Text(toast)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.black.opacity(0.78))
+                            .cornerRadius(16)
+                            .padding(.top, 52)
+                        Spacer()
+                    }
+                    .transition(.opacity)
                 }
             }
             .coordinateSpace(name: "remoteRoot")
@@ -245,10 +262,33 @@ struct RemoteControlView: View {
 
     private var moreMenuCard: some View {
         VStack(spacing: 12) {
-            Text(session.device.name)
+            Text(session.displayTitle)
                 .font(.headline)
                 .foregroundColor(.white)
-                .padding(.bottom, 4)
+                .lineLimit(1)
+                .padding(.bottom, 2)
+
+            if sessionManager.sessions.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(sessionManager.sessions) { item in
+                            let isCurrent = item.id == session.id
+                            Button {
+                                showMoreMenu = false
+                                sessionManager.restoreSession(uuid: item.id)
+                            } label: {
+                                Text(item.displayTitle)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(isCurrent ? .black : .white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(isCurrent ? Color.white : Color.white.opacity(0.14))
+                                    .cornerRadius(12)
+                            }
+                        }
+                    }
+                }
+            }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 if session.device.startApp.isEmpty {

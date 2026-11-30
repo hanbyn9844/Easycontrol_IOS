@@ -176,15 +176,18 @@ struct MainView: View {
                 pushFile(url: url, to: dev)
             }
         }
-        .fullScreenCover(item: Binding(
-            get: { sessionManager.activeSession },
-            set: { newVal in
-                if newVal == nil {
+        .fullScreenCover(isPresented: Binding(
+            get: { sessionManager.activeSession != nil },
+            set: { presented in
+                if !presented {
                     sessionManager.activeSessionId = nil
                 }
             }
-        )) { session in
-            RemoteControlView(session: session)
+        )) {
+            if let session = sessionManager.activeSession {
+                RemoteControlView(session: session)
+                    .id(session.id)
+            }
         }
         .alert(L("提示", "Notice"), isPresented: Binding(
             get: { statusMessage != nil },
@@ -252,7 +255,7 @@ struct MainView: View {
                         Circle()
                             .fill(Color.green)
                             .frame(width: 8, height: 8)
-                        Text(session.device.name)
+                        Text(session.displayTitle)
                             .font(.subheadline.weight(.medium))
                             .foregroundColor(.white)
                         Button {
@@ -317,6 +320,17 @@ struct MainView: View {
                             .padding(.vertical, 2)
                             .background(colors.bg)
                             .cornerRadius(6)
+                    }
+
+                    if !device.startApp.isEmpty {
+                        Text(device.startApp)
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(colors.fg)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(colors.bg)
+                            .cornerRadius(6)
+                            .lineLimit(1)
                     }
                 }
 

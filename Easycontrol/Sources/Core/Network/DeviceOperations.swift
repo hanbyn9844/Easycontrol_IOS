@@ -188,15 +188,33 @@ final class DeviceOperations {
                 return resp["packages"] as? [String] ?? []
             },
             adbFallback: { adb in
-                let cmd = "cmd package query-activities --brief --components --user current -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
-                let output = try adb.runAdbCmd(cmd)
+                let cmds = [
+                    "cmd package query-activities --brief --components --user current -a android.intent.action.MAIN -c android.intent.category.LAUNCHER",
+                    "cmd package query-activities --brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+                ]
                 var packages = Set<String>()
-                for line in output.components(separatedBy: .newlines) {
-                    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let slash = trimmed.firstIndex(of: "/"), slash != trimmed.startIndex {
-                        packages.insert(String(trimmed[..<slash]))
+                for cmd in cmds {
+                    if let output = try? adb.runAdbCmd(cmd) {
+                        for line in output.components(separatedBy: .newlines) {
+                            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let slash = trimmed.firstIndex(of: "/"), slash != trimmed.startIndex {
+                                let pkg = String(trimmed[..<slash])
+                                if !pkg.contains(" ") { packages.insert(pkg) }
+                            }
+                        }
+                        if !packages.isEmpty { break }
                     }
                 }
+                if packages.isEmpty {
+                    let output = try adb.runAdbCmd("pm list packages -3")
+                    for line in output.components(separatedBy: .newlines) {
+                        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if trimmed.hasPrefix("package:") {
+                            packages.insert(String(trimmed.dropFirst(8)))
+                        }
+                    }
+                }
+                AppLogger.log("DevOp", "listLauncherPackages found \(packages.count) apps")
                 return packages.sorted()
             }
         )
@@ -326,10 +344,15 @@ final class DeviceOperations {
                 return resp["package"] as? String ?? ""
             },
             adbFallback: { adb in
-                let result = try adb.runAdbCmd("dumpsys window | grep mCurrentFocus=Window")
-                if let range = result.range(of: #" ([a-zA-Z0-9_.]+)/"#, options: .regularExpression) {
-                    let match = String(result[range]).trimmingCharacters(in: .whitespaces)
-                    return String(match.dropLast())
+                let result = try adb.runAdbCmd("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'")
+                for pattern in [#"mCurrentFocus=Window\{[^\}]*\s([a-zA-Z0-9_.]+)/"#, #"mFocusedApp=ActivityRecord\{[^\}]*\s([a-zA-Z0-9_.]+)/"#, #"\s([a-zA-Z0-9_.]+)/"#] {
+                    if let regex = try? NSRegularExpression(pattern: pattern),
+                       let match = regex.firstMatch(in: result, range: NSRange(result.startIndex..., in: result)),
+                       let range = Range(match.range(at: 1), in: result) {
+                        let pkg = String(result[range])
+                        AppLogger.log("DevOp", "focusedPackage -> \(pkg)")
+                        return pkg
+                    }
                 }
                 throw SocketError.readFailed("No focused application")
             }

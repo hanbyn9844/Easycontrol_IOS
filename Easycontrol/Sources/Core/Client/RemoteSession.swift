@@ -17,6 +17,14 @@ final class RemoteSession: ObservableObject, Identifiable {
     @Published var showNavBar: Bool
     @Published var lightOn: Bool = true
     @Published var isMinimized: Bool = false
+    @Published var toastMessage: String?
+
+    var displayTitle: String {
+        if device.isTempDevice && !device.startApp.isEmpty {
+            return "分离: \(device.startApp)"
+        }
+        return device.name
+    }
 
     let displayLayer = AVSampleBufferDisplayLayer()
 
@@ -27,6 +35,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     private var microphoneRelay: MicrophoneRelay?
     private var keepAliveTimer: Timer?
     private var lastClipboardText: String = ""
+    private var pendingViewportRatio: Float?
     private nonisolated(unsafe) var isClosed = false
     private let sendQueue = DispatchQueue(label: "easycontrol.session.send", qos: .userInteractive)
 
@@ -105,6 +114,8 @@ final class RemoteSession: ObservableObject, Identifiable {
                 width: Int32(device.customResolutionWidth),
                 height: Int32(device.customResolutionHeight)
             ))
+        } else if device.changeResolutionOnRunning, let ratio = pendingViewportRatio, ratio > 0 {
+            sendPacket(ControlPacket.changeResolution(ratio: ratio))
         }
         if !device.isTempDevice && device.wakeOnConnect {
             sendPacket(ControlPacket.powerEvent(mode: 1))
@@ -305,16 +316,33 @@ final class RemoteSession: ObservableObject, Identifiable {
     func replayKeyFrameIfNeeded() { videoDecoder?.replayLastKeyFrame() }
 
     func updateAdaptiveRatio(_ ratio: Float) {
-        guard !device.customResolutionOnConnect && device.changeResolutionOnRunning else { return }
+        guard ratio > 0 else { return }
+        pendingViewportRatio = ratio
+        guard isConnected, !device.customResolutionOnConnect && device.changeResolutionOnRunning else { return }
         sendPacket(ControlPacket.changeResolution(ratio: ratio))
     }
 
+    func showToast(_ msg: String) {
+        toastMessage = msg
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            if self?.toastMessage == msg {
+                self?.toastMessage = nil
+            }
+        }
+    }
+
     func openFocusedAppSession() {
+        showToast(L("正在识别前台应用并分离投屏…", "Detecting focused app…"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
                 let pkg = try DeviceOperations(device: self.device).focusedPackage()
-                guard !pkg.isEmpty else { return }
+                guard !pkg.isEmpty else {
+                    Task { @MainActor [weak self] in
+                        self?.showToast(L("未检测到前台应用", "No focused app detected"))
+                    }
+                    return
+                }
                 let temp = self.device.cloned(newUuid: UUID().uuidString, newName: "----")
                 var tempMutable = temp
                 tempMutable.startApp = pkg
@@ -323,7 +351,9 @@ final class RemoteSession: ObservableObject, Identifiable {
                     SessionManager.shared.startSession(for: finalTemp)
                 }
             } catch {
-                // Ignore if unavailable
+                Task { @MainActor [weak self] in
+                    self?.showToast(L("分离投屏失败: \(error.localizedDescription)", "App cast failed: \(error.localizedDescription)"))
+                }
             }
         }
     }

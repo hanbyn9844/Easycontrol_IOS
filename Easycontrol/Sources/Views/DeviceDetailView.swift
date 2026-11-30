@@ -8,10 +8,12 @@ struct DeviceDetailView: View {
     let isNew: Bool
     @State private var device: Device
     @State private var portText: String
+    @State private var fallbackAdbPortText: String
     @State private var customWText: String
     @State private var customHText: String
     @State private var showAppPicker = false
     @State private var launcherApps: [String] = []
+    @State private var appSearchText = ""
     @State private var isLoadingApps = false
     @State private var alertMessage: String?
 
@@ -21,12 +23,14 @@ struct DeviceDetailView: View {
             let cloned = cloneFrom.cloned(newName: "\(cloneFrom.name)\(L("（副本）", " (Copy)"))")
             _device = State(initialValue: cloned)
             _portText = State(initialValue: String(cloned.isDirectService ? cloned.serverPort : cloned.adbPort))
+            _fallbackAdbPortText = State(initialValue: String(cloned.adbPort))
             _customWText = State(initialValue: String(cloned.customResolutionWidth))
             _customHText = State(initialValue: String(cloned.customResolutionHeight))
         } else if let existing {
             self.isNew = false
             _device = State(initialValue: existing)
             _portText = State(initialValue: String(existing.isDirectService ? existing.serverPort : existing.adbPort))
+            _fallbackAdbPortText = State(initialValue: String(existing.adbPort))
             _customWText = State(initialValue: String(existing.customResolutionWidth))
             _customHText = State(initialValue: String(existing.customResolutionHeight))
         } else {
@@ -36,6 +40,7 @@ struct DeviceDetailView: View {
             let fresh = Device(name: L("设备 \(suffix)", "Device \(suffix)"))
             _device = State(initialValue: fresh)
             _portText = State(initialValue: String(Device.defaultOpCorePort))
+            _fallbackAdbPortText = State(initialValue: String(Device.defaultAdbPort))
             _customWText = State(initialValue: String(fresh.customResolutionWidth))
             _customHText = State(initialValue: String(fresh.customResolutionHeight))
         }
@@ -71,14 +76,41 @@ struct DeviceDetailView: View {
                             .frame(width: 90)
                     }
 
+                    if device.isDirectService {
+                        HStack {
+                            Text(L("ADB 辅助端口（文件/应用）", "ADB Aux Port"))
+                                .font(.subheadline)
+                            Spacer()
+                            TextField("35991", text: $fallbackAdbPortText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                        }
+                    }
+
                     HStack {
                         Text(L("单应用投屏", "Single App"))
                         TextField(L("为空则镜像投屏", "Empty for mirror"), text: $device.startApp)
                             .multilineTextAlignment(.trailing)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                        Button(L("查找", "Find")) {
+                        if !device.startApp.isEmpty {
+                            Button {
+                                device.startApp = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button {
                             lookupLauncherApps()
+                        } label: {
+                            if isLoadingApps {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text(L("查找", "Find"))
+                            }
                         }
                         .buttonStyle(.bordered)
                         .disabled(device.address.trimmingCharacters(in: .whitespaces).isEmpty || isLoadingApps)
@@ -194,12 +226,33 @@ struct DeviceDetailView: View {
             }
             .sheet(isPresented: $showAppPicker) {
                 NavigationStack {
-                    List(launcherApps, id: \.self) { pkg in
-                        Button(pkg) {
-                            device.startApp = pkg
+                    let filtered = appSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? launcherApps
+                        : launcherApps.filter { $0.localizedCaseInsensitiveContains(appSearchText) }
+                    List {
+                        Button {
+                            device.startApp = ""
                             showAppPicker = false
+                        } label: {
+                            Label(L("清空（恢复镜像投屏）", "Clear (Mirror Screen)"), systemImage: "rectangle.dashed")
+                                .foregroundColor(.blue)
+                        }
+                        ForEach(filtered, id: \.self) { pkg in
+                            Button {
+                                device.startApp = pkg
+                                showAppPicker = false
+                            } label: {
+                                HStack {
+                                    Text(pkg).foregroundColor(.primary)
+                                    Spacer()
+                                    if device.startApp == pkg {
+                                        Image(systemName: "checkmark").foregroundColor(.accentColor)
+                                    }
+                                }
+                            }
                         }
                     }
+                    .searchable(text: $appSearchText, prompt: L("搜索包名…", "Search package…"))
                     .navigationTitle(L("选择应用", "Select App"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -225,6 +278,9 @@ struct DeviceDetailView: View {
         device.address = addr
         if device.isDirectService {
             device.serverPort = port
+            if let adbP = Int(fallbackAdbPortText), adbP >= 1, adbP <= 65535 {
+                device.adbPort = adbP
+            }
         } else {
             device.adbPort = port
         }
@@ -242,9 +298,17 @@ struct DeviceDetailView: View {
         guard let port = Int(portText), port >= 1, port <= 65535 else { return }
         var target = device
         target.address = device.address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if target.isDirectService { target.serverPort = port } else { target.adbPort = port }
+        if target.isDirectService {
+            target.serverPort = port
+            if let adbP = Int(fallbackAdbPortText), adbP >= 1, adbP <= 65535 {
+                target.adbPort = adbP
+            }
+        } else {
+            target.adbPort = port
+        }
 
         isLoadingApps = true
+        appSearchText = ""
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let apps = try DeviceOperations(device: target).listLauncherPackages()

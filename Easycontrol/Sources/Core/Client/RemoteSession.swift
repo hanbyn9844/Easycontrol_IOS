@@ -26,7 +26,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     private var microphoneRelay: MicrophoneRelay?
     private var keepAliveTimer: Timer?
     private var lastClipboardText: String = ""
-    private var isClosed = false
+    private nonisolated(unsafe) var isClosed = false
     private let sendQueue = DispatchQueue(label: "easycontrol.session.send", qos: .userInteractive)
 
     init(device: Device) {
@@ -109,12 +109,13 @@ final class RemoteSession: ObservableObject, Identifiable {
     }
 
     private func startReaders(stream: ClientStream) {
+        let layer = self.displayLayer
         // Main stream reader
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
                 let hasAudio = (try stream.readByteFromMain()) == 1
-                let useOpus = hasAudio && ((try stream.readByteFromMain()) == 1)
+                let useOpus = hasAudio ? ((try stream.readByteFromMain()) == 1) : false
                 if hasAudio {
                     self.startAudioReader(stream: stream, useOpus: useOpus)
                 }
@@ -181,8 +182,10 @@ final class RemoteSession: ObservableObject, Identifiable {
                 }
                 let csd0 = try stream.readFrameFromVideo()
                 let csd1 = useH265 ? nil : (try stream.readFrameFromVideo())
-                let decoder = VideoDecoder(useH265: useH265, displayLayer: self.displayLayer, csd0: csd0, csd1: csd1)
-                self.videoDecoder = decoder
+                let decoder = VideoDecoder(useH265: useH265, displayLayer: layer, csd0: csd0, csd1: csd1)
+                Task { @MainActor [weak self] in
+                    self?.videoDecoder = decoder
+                }
 
                 while !self.isClosed {
                     let frame = try stream.readFrameFromVideo()
@@ -196,13 +199,15 @@ final class RemoteSession: ObservableObject, Identifiable {
         }
     }
 
-    private func startAudioReader(stream: ClientStream, useOpus: Bool) {
+    nonisolated private func startAudioReader(stream: ClientStream, useOpus: Bool) {
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
             guard let self else { return }
             do {
                 let csd0 = try stream.readFrameFromAudio()
                 let decoder = try AudioDecoder(useOpus: useOpus, csd0: csd0)
-                self.audioDecoder = decoder
+                Task { @MainActor [weak self] in
+                    self?.audioDecoder = decoder
+                }
                 while !self.isClosed {
                     let frame = try stream.readFrameFromAudio()
                     decoder.decode(frame: frame)

@@ -70,7 +70,7 @@ final class AudioDecoder: @unchecked Sendable {
         guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: maxFrames) else { return }
         pcmBuffer.frameLength = maxFrames
 
-        var packetDesc = AudioStreamPacketDescription(
+        let packetDesc = AudioStreamPacketDescription(
             mStartOffset: 0,
             mVariableFramesInPacket: 0,
             mDataByteSize: UInt32(frame.count)
@@ -78,43 +78,45 @@ final class AudioDecoder: @unchecked Sendable {
 
         final class InputBox {
             var data: Data
-            var packetDesc: AudioStreamPacketDescription
+            let packetDescPtr: UnsafeMutablePointer<AudioStreamPacketDescription>
             var consumed = false
             init(data: Data, packetDesc: AudioStreamPacketDescription) {
                 self.data = data
-                self.packetDesc = packetDesc
+                self.packetDescPtr = .allocate(capacity: 1)
+                self.packetDescPtr.initialize(to: packetDesc)
+            }
+            deinit {
+                packetDescPtr.deallocate()
             }
         }
         let box = InputBox(data: frame, packetDesc: packetDesc)
         var ioOutputDataPacketSize: UInt32 = maxFrames
 
-        let status = withUnsafeMutablePointer(to: &box.packetDesc) { _ in
-            AudioConverterFillComplexBuffer(
-                converter,
-                { _, ioNumberDataPackets, ioData, outDataPacketDescription, inUserData -> OSStatus in
-                    guard let inUserData else { return -1 }
-                    let box = Unmanaged<InputBox>.fromOpaque(inUserData).takeUnretainedValue()
-                    if box.consumed {
-                        ioNumberDataPackets.pointee = 0
-                        return -1
-                    }
-                    box.consumed = true
-                    ioNumberDataPackets.pointee = 1
-                    box.data.withUnsafeBytes { rawBuf in
-                        ioData.pointee.mNumberBuffers = 1
-                        ioData.pointee.mBuffers.mNumberChannels = 2
-                        ioData.pointee.mBuffers.mDataByteSize = UInt32(box.data.count)
-                        ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(mutating: rawBuf.baseAddress)
-                    }
-                    outDataPacketDescription?.pointee = UnsafeMutablePointer(&box.packetDesc)
-                    return noErr
-                },
-                Unmanaged.passUnretained(box).toOpaque(),
-                &ioOutputDataPacketSize,
-                pcmBuffer.mutableAudioBufferList,
-                nil
-            )
-        }
+        let status = AudioConverterFillComplexBuffer(
+            converter,
+            { _, ioNumberDataPackets, ioData, outDataPacketDescription, inUserData -> OSStatus in
+                guard let inUserData else { return -1 }
+                let box = Unmanaged<InputBox>.fromOpaque(inUserData).takeUnretainedValue()
+                if box.consumed {
+                    ioNumberDataPackets.pointee = 0
+                    return -1
+                }
+                box.consumed = true
+                ioNumberDataPackets.pointee = 1
+                box.data.withUnsafeBytes { rawBuf in
+                    ioData.pointee.mNumberBuffers = 1
+                    ioData.pointee.mBuffers.mNumberChannels = 2
+                    ioData.pointee.mBuffers.mDataByteSize = UInt32(box.data.count)
+                    ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(mutating: rawBuf.baseAddress)
+                }
+                outDataPacketDescription?.pointee = box.packetDescPtr
+                return noErr
+            },
+            Unmanaged.passUnretained(box).toOpaque(),
+            &ioOutputDataPacketSize,
+            pcmBuffer.mutableAudioBufferList,
+            nil
+        )
 
         if status == noErr || status == -1, ioOutputDataPacketSize > 0 {
             pcmBuffer.frameLength = ioOutputDataPacketSize

@@ -9,7 +9,7 @@ struct SettingsView: View {
     @State private var alertMessage: String?
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 Section(header: Text(L("常规", "General"))) {
                     Toggle(L("自动旋转", "Auto Rotate"), isOn: $settings.autoRotate)
@@ -111,7 +111,7 @@ struct LocalIPView: View {
     @State private var copiedTip = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 Section(header: Text(L("IPv4 (点击复制)", "IPv4 (Tap to copy)"))) {
                     if ipv4List.isEmpty {
@@ -196,7 +196,7 @@ struct AdbKeyView: View {
     @State private var errorMsg: String?
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section(header: Text(L("公钥 (Base64编码)", "Public Key (Base64)"))) {
                     TextEditor(text: $pubText)

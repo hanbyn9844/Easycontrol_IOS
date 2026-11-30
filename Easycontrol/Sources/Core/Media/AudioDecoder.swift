@@ -47,7 +47,7 @@ final class AudioDecoder: @unchecked Sendable {
         }
 
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers])
         try? session.setActive(true)
 
         engine.attach(playerNode)

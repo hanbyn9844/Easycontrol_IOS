@@ -63,8 +63,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 self.captureSession.addOutput(output)
             }
             if let conn = output.connection(with: .video) {
-                if conn.isVideoOrientationSupported {
-                    conn.videoOrientation = .portrait
+                if conn.isVideoRotationAngleSupported(90) {
+                    conn.videoRotationAngle = 90
                 }
                 if self.lensFacing == 1 && conn.isVideoMirroringSupported {
                     conn.isVideoMirrored = true

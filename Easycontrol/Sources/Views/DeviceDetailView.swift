@@ -33,7 +33,7 @@ struct DeviceDetailView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section(header: Text(L("基本信息", "Basic Info"))) {
                     TextField(L("设备名称（留空自动生成）", "Device Name"), text: $device.name)
@@ -48,7 +48,7 @@ struct DeviceDetailView: View {
                         Text("ADB").tag(false)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: device.isDirectService) { isDirect in
+                    .onChange(of: device.isDirectService) { _, isDirect in
                         let p = isDirect ? device.serverPort : device.adbPort
                         portText = String(p)
                     }
@@ -184,7 +184,7 @@ struct DeviceDetailView: View {
                 Alert(title: Text(L("提示", "Notice")), message: Text(item.message), dismissButton: .default(Text("OK")))
             }
             .sheet(isPresented: $showAppPicker) {
-                NavigationView {
+                NavigationStack {
                     List(launcherApps, id: \.self) { pkg in
                         Button(pkg) {
                             device.startApp = pkg

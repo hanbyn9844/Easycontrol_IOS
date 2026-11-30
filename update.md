@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.3 (2026-11-30)
+- **原生全屏分辨率与 iOS 26+ 适配**：
+  - 新增 `LaunchScreen.storyboard` 并配置 `UILaunchStoryboardName` 与 `arm64` 设备能力标识，彻底解决全面屏顶部/底部黑边缩放问题。
+  - 将工程最低部署目标调整为 `iOS 26.0`，全面迁移至 `NavigationStack`、新版 `onChange`、`AVAudioSession.CategoryOptions.allowBluetoothHFP` 与 `AVCaptureConnection.videoRotationAngle`。
+
 ## v1.0.2 (2026-11-30)
 - **构建时间与版本号追踪**：在「设置 -> 关于」页面增加 `BuildTime`（构建时间，北京时间）、自增构建号 `CURRENT_PROJECT_VERSION` 及 `BuildCommit`（Git 短提交号）展示，支持点击一键复制，便于定位版本与日志反馈。
 - **CI 自动注入**：GitHub Actions 打包流程自动向 `Info.plist` 注入构建时间与提交号。

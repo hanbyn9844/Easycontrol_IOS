@@ -13,7 +13,7 @@ struct RemoteFilesView: View {
     @State private var shareFileURL: URL?
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 0) {
                 HStack {
                     Button {

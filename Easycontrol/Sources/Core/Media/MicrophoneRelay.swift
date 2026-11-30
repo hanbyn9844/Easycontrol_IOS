@@ -36,7 +36,7 @@ final class MicrophoneRelay: @unchecked Sendable {
     private func configureAndStart() {
         guard !isStopped else { return }
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+        try? session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers])
         try? session.setActive(true)
 
         let inputNode = engine.inputNode

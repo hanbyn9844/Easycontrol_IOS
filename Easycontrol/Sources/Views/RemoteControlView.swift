@@ -270,7 +270,7 @@ struct RemoteControlView: View {
     }
 
     private var inputTextSheet: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 16) {
                 Text(L("在此输入，ASCII 按键将实时同步到被控端（需先点中被控端输入框）", "Type here to send ASCII keystrokes in real time"))
                     .font(.caption)

@@ -1,0 +1,195 @@
+import Foundation
+
+final class DeviceOperations {
+    private let device: Device
+
+    init(device: Device) {
+        self.device = device
+    }
+
+    private func sendOpCoreRequest(_ payload: [String: Any], connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 30000) throws -> (TcpSocket, [String: Any]) {
+        guard device.usesOpCore else {
+            throw SocketError.connectionFailed("OpCore unavailable in ADB mode")
+        }
+        let sock = TcpSocket()
+        do {
+            try sock.connect(host: device.address, port: device.serverPort, timeoutMs: connectTimeoutMs)
+            sock.setReadTimeout(ms: readTimeoutMs)
+            sock.setTcpNoDelay(true)
+
+            var header = Data([UInt8]("OCR2".utf8))
+            header.append(contentsOf: [3, 0, 0, 0, 0])
+            let jsonData = try JSONSerialization.data(withJSONObject: payload, options: [])
+            var lenBE = Int32(jsonData.count).bigEndian
+            var packet = header
+            withUnsafeBytes(of: &lenBE) { packet.append(contentsOf: $0) }
+            packet.append(jsonData)
+            try sock.write(packet)
+
+            let resp = try readOpCoreResponse(from: sock)
+            return (sock, resp)
+        } catch {
+            sock.close()
+            throw error
+        }
+    }
+
+    private func readOpCoreResponse(from sock: TcpSocket) throws -> [String: Any] {
+        let len = Int(try sock.readInt32BigEndian())
+        guard len >= 2, len <= 8 * 1024 * 1024 else {
+            throw SocketError.readFailed("Invalid management response")
+        }
+        let data = try sock.readExact(count: len)
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SocketError.readFailed("Invalid JSON response")
+        }
+        if (obj["ok"] as? Bool) != true {
+            throw SocketError.readFailed(obj["error"] as? String ?? "OpCore request failed")
+        }
+        return obj
+    }
+
+    private func adbClient() throws -> AdbClient {
+        let keyPair = try AdbKeyPair.loadOrGenerate()
+        return try AdbClient(host: device.address, port: device.adbPort, keyPair: keyPair)
+    }
+
+    func readOpCoreBrand() throws -> String {
+        let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], connectTimeoutMs: 3000, readTimeoutMs: 3000)
+        defer { sock.close() }
+        guard (caps["version"] as? Int) == 1 else {
+            throw SocketError.readFailed("Unsupported OpCore management version")
+        }
+        return caps["brand"] as? String ?? ""
+    }
+
+    func listLauncherPackages() throws -> [String] {
+        if device.usesOpCore {
+            let (sock, resp) = try sendOpCoreRequest(["op": "launcher-apps"])
+            defer { sock.close() }
+            return resp["packages"] as? [String] ?? []
+        }
+
+        let adb = try adbClient()
+        defer { adb.close() }
+        let cmd = "cmd package query-activities --brief --components --user current -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        let output = try adb.runAdbCmd(cmd)
+        var packages = Set<String>()
+        for line in output.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let slash = trimmed.firstIndex(of: "/"), slash != trimmed.startIndex {
+                packages.insert(String(trimmed[..<slash]))
+            }
+        }
+        return packages.sorted()
+    }
+
+    func listFiles(path: String) throws -> [RemoteEntry] {
+        if !device.usesOpCore {
+            let adb = try adbClient()
+            defer { adb.close() }
+            return try adb.listFiles(path: path)
+        }
+        let (sock, resp) = try sendOpCoreRequest(["op": "list", "path": path])
+        defer { sock.close() }
+        let rawEntries = resp["entries"] as? [[String: Any]] ?? []
+        return rawEntries.compactMap { item in
+            guard let name = item["name"] as? String else { return nil }
+            let isDir = item["directory"] as? Bool ?? false
+            let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+            return RemoteEntry(name: name, isDirectory: isDir, size: size)
+        }
+    }
+
+    func pullFile(path: String, limit: Int64 = Int64.max) throws -> Data {
+        if !device.usesOpCore {
+            let adb = try adbClient()
+            defer { adb.close() }
+            return try adb.pullFile(path: path, limit: limit)
+        }
+        let (sock, _) = try sendOpCoreRequest(["op": "pull", "path": path])
+        defer { sock.close() }
+        var result = Data()
+        while true {
+            let count = Int(try sock.readInt32BigEndian())
+            if count == 0 { break }
+            if count < 0 || count > 65536 || Int64(result.count + count) > limit {
+                throw SocketError.readFailed("Invalid or oversized file data")
+            }
+            let chunk = try sock.readExact(count: count)
+            result.append(chunk)
+        }
+        return result
+    }
+
+    func pushFile(data: Data, fileName: String) throws {
+        guard !fileName.isEmpty, !fileName.contains("/"), fileName != ".", fileName != ".." else {
+            throw SocketError.writeFailed("Invalid filename")
+        }
+        let remotePath = "/sdcard/Download/Easycontrol/\(fileName)"
+        if !device.usesOpCore {
+            let adb = try adbClient()
+            defer { adb.close() }
+            try adb.pushFile(data: data, remotePath: remotePath)
+            return
+        }
+        let (sock, _) = try sendOpCoreRequest(["op": "push", "path": remotePath])
+        defer { sock.close() }
+        let chunkSize = 65536
+        var offset = 0
+        while offset < data.count {
+            let count = min(chunkSize, data.count - offset)
+            var pkt = Data()
+            var countBE = Int32(count).bigEndian
+            withUnsafeBytes(of: &countBE) { pkt.append(contentsOf: $0) }
+            pkt.append(data.subdata(in: offset..<(offset + count)))
+            try sock.write(pkt)
+            offset += count
+        }
+        try sock.write(Data([0, 0, 0, 0]))
+        _ = try readOpCoreResponse(from: sock)
+    }
+
+    func deleteFile(path: String) throws {
+        if !device.usesOpCore {
+            let adb = try adbClient()
+            defer { adb.close() }
+            try adb.deleteFile(path: path)
+            return
+        }
+        let (sock, _) = try sendOpCoreRequest(["op": "delete", "path": path])
+        sock.close()
+    }
+
+    func runFixedCommand(_ command: String) throws {
+        let (sock, _) = try sendOpCoreRequest(["op": "command", "command": command])
+        sock.close()
+    }
+
+    func resetResolution() throws {
+        if !device.usesOpCore {
+            let adb = try adbClient()
+            defer { adb.close() }
+            _ = try adb.runAdbCmd("wm size reset")
+            return
+        }
+        let (sock, _) = try sendOpCoreRequest(["op": "reset"])
+        sock.close()
+    }
+
+    func focusedPackage() throws -> String {
+        if !device.usesOpCore {
+            let adb = try adbClient()
+            defer { adb.close() }
+            let result = try adb.runAdbCmd("dumpsys window | grep mCurrentFocus=Window")
+            if let range = result.range(of: #" ([a-zA-Z0-9_.]+)/"#, options: .regularExpression) {
+                let match = String(result[range]).trimmingCharacters(in: .whitespaces)
+                return String(match.dropLast())
+            }
+            throw SocketError.readFailed("No focused application")
+        }
+        let (sock, resp) = try sendOpCoreRequest(["op": "focus"])
+        defer { sock.close() }
+        return resp["package"] as? String ?? ""
+    }
+}

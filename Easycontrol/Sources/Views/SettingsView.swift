@@ -1,0 +1,216 @@
+import SwiftUI
+import Darwin
+
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var settings = AppSettings.shared
+    @State private var showIPSheet = false
+    @State private var showKeySheet = false
+    @State private var alertMessage: String?
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section(header: Text(L("常规", "General"))) {
+                    Toggle(L("自动旋转", "Auto Rotate"), isOn: $settings.autoRotate)
+
+                    Button {
+                        settings.toggleLanguage()
+                    } label: {
+                        HStack {
+                            Text(L("语言切换(中文/English)", "Language (中文/English)"))
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text(settings.language == .zh ? "中文" : "English")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                Section(header: Text(L("网络与密钥", "Network & Keys"))) {
+                    Button(L("查看本机IP", "Local IP Addresses")) {
+                        showIPSheet = true
+                    }
+                    Button(L("自定义密钥", "Custom ADB Key")) {
+                        showKeySheet = true
+                    }
+                    Button(L("重置密钥", "Reset ADB Key"), role: .destructive) {
+                        do {
+                            _ = try AdbKeyPair.reset()
+                            alertMessage = L("ADB 密钥已重置", "ADB keypair reset")
+                        } catch {
+                            alertMessage = error.localizedDescription
+                        }
+                    }
+                }
+
+                Section(header: Text(L("关于", "About"))) {
+                    HStack {
+                        Text(L("版本", "Version"))
+                        Spacer()
+                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
+                            .foregroundColor(.secondary)
+                    }
+                    Link(L("项目主页", "Project Homepage"), destination: URL(string: "https://github.com/mingzhixian/Easycontrol")!)
+                }
+            }
+            .navigationTitle(L("设置", "Settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("关闭", "Close")) { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showIPSheet) { LocalIPView() }
+            .sheet(isPresented: $showKeySheet) { AdbKeyView() }
+            .alert(L("提示", "Notice"), isPresented: Binding(
+                get: { alertMessage != nil },
+                set: { if !$0 { alertMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(alertMessage ?? "")
+            }
+        }
+    }
+}
+
+struct LocalIPView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var ipv4List: [String] = []
+    @State private var ipv6List: [String] = []
+    @State private var copiedTip = false
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section(header: Text(L("IPv4 (点击复制)", "IPv4 (Tap to copy)"))) {
+                    if ipv4List.isEmpty {
+                        Text(L("无可用 IPv4 地址", "No IPv4 addresses"))
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(ipv4List, id: \.self) { ip in
+                            Button(ip) {
+                                UIPasteboard.general.string = ip
+                                copiedTip = true
+                            }
+                            .foregroundColor(.primary)
+                        }
+                    }
+                }
+                Section(header: Text(L("IPv6 (点击复制)", "IPv6 (Tap to copy)"))) {
+                    if ipv6List.isEmpty {
+                        Text(L("无可用 IPv6 地址", "No IPv6 addresses"))
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(ipv6List, id: \.self) { ip in
+                            Button(ip) {
+                                UIPasteboard.general.string = ip
+                                copiedTip = true
+                            }
+                            .font(.caption.monospaced())
+                            .foregroundColor(.primary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L("本机 IP", "Local IP"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("关闭", "Close")) { dismiss() }
+                }
+            }
+            .onAppear { loadIPs() }
+            .alert(L("已复制", "Copied"), isPresented: $copiedTip) {
+                Button("OK", role: .cancel) {}
+            }
+        }
+    }
+
+    private func loadIPs() {
+        var v4: [String] = []
+        var v6: [String] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return }
+        defer { freeifaddrs(ifaddr) }
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let info = ptr {
+            let flags = Int32(info.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0 && (flags & IFF_LOOPBACK) == 0
+            if isUp, let addr = info.pointee.ifa_addr {
+                let family = addr.pointee.sa_family
+                if family == UInt8(AF_INET) || family == UInt8(AF_INET6) {
+                    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = String(cString: host)
+                        if family == UInt8(AF_INET) {
+                            v4.append(ip)
+                        } else if !ip.hasPrefix("fe80") {
+                            v6.append(ip)
+                        }
+                    }
+                }
+            }
+            ptr = info.pointee.ifa_next
+        }
+        ipv4List = Array(Set(v4)).sorted()
+        ipv6List = Array(Set(v6)).sorted()
+    }
+}
+
+struct AdbKeyView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var pubText = ""
+    @State private var priText = ""
+    @State private var errorMsg: String?
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(header: Text(L("公钥 (Base64编码)", "Public Key (Base64)"))) {
+                    TextEditor(text: $pubText)
+                        .font(.caption.monospaced())
+                        .frame(height: 120)
+                }
+                Section(header: Text(L("私钥 (Base64编码)", "Private Key (Base64)"))) {
+                    TextEditor(text: $priText)
+                        .font(.caption.monospaced())
+                        .frame(height: 160)
+                }
+            }
+            .navigationTitle(L("自定义密钥", "ADB Key"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("取消", "Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L("保存", "Save")) {
+                        do {
+                            _ = try AdbKeyPair.saveCustom(publicKeyBase64: pubText, privateKeyBase64: priText)
+                            dismiss()
+                        } catch {
+                            errorMsg = error.localizedDescription
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                if let kp = try? AdbKeyPair.loadOrGenerate() {
+                    pubText = kp.publicKeyBase64
+                    priText = kp.privateKeyBase64
+                }
+            }
+            .alert(L("错误", "Error"), isPresented: Binding(
+                get: { errorMsg != nil },
+                set: { if !$0 { errorMsg = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMsg ?? "")
+            }
+        }
+    }
+}

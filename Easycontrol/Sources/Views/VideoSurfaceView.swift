@@ -1,0 +1,158 @@
+import SwiftUI
+import AVFoundation
+import UIKit
+
+struct VideoSurfaceView: UIViewRepresentable {
+    let displayLayer: AVSampleBufferDisplayLayer
+    let videoSize: CGSize
+    let adaptiveCrop: Bool
+    let onTouch: (UInt8, UInt8, Float, Float, Int32) -> Void
+    let onViewportSize: (CGSize) -> Void
+
+    func makeUIView(context: Context) -> TouchVideoUIView {
+        let view = TouchVideoUIView()
+        view.attach(displayLayer: displayLayer)
+        view.onTouch = onTouch
+        view.onViewportSize = onViewportSize
+        view.videoSize = videoSize
+        view.adaptiveCrop = adaptiveCrop
+        return view
+    }
+
+    func updateUIView(_ uiView: TouchVideoUIView, context: Context) {
+        uiView.videoSize = videoSize
+        uiView.adaptiveCrop = adaptiveCrop
+        uiView.onTouch = onTouch
+        uiView.onViewportSize = onViewportSize
+        uiView.setNeedsLayout()
+    }
+}
+
+final class TouchVideoUIView: UIView {
+    private var attachedLayer: AVSampleBufferDisplayLayer?
+    var videoSize: CGSize = CGSize(width: 1080, height: 2400)
+    var adaptiveCrop: Bool = false
+    var onTouch: ((UInt8, UInt8, Float, Float, Int32) -> Void)?
+    var onViewportSize: ((CGSize) -> Void)?
+
+    private var activeTouches: [ObjectIdentifier: (pointerId: UInt8, downTime: TimeInterval, lastPt: CGPoint)] = [:]
+    private var lastReportedSize: CGSize = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        backgroundColor = .black
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func attach(displayLayer: AVSampleBufferDisplayLayer) {
+        if attachedLayer !== displayLayer {
+            attachedLayer?.removeFromSuperlayer()
+            displayLayer.frame = bounds
+            displayLayer.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
+            layer.insertSublayer(displayLayer, at: 0)
+            attachedLayer = displayLayer
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let rect = videoFrameInBounds()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        attachedLayer?.frame = rect
+        attachedLayer?.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
+        CATransaction.commit()
+
+        if bounds.size != lastReportedSize && bounds.width > 0 && bounds.height > 0 {
+            lastReportedSize = bounds.size
+            onViewportSize?(bounds.size)
+        }
+    }
+
+    private func videoFrameInBounds() -> CGRect {
+        guard bounds.width > 0, bounds.height > 0, videoSize.width > 0, videoSize.height > 0 else {
+            return bounds
+        }
+        if adaptiveCrop {
+            return bounds
+        }
+        let viewAspect = bounds.width / bounds.height
+        let videoAspect = videoSize.width / videoSize.height
+        if viewAspect > videoAspect {
+            let h = bounds.height
+            let w = h * videoAspect
+            return CGRect(x: (bounds.width - w) / 2, y: 0, width: w, height: h)
+        } else {
+            let w = bounds.width
+            let h = w / videoAspect
+            return CGRect(x: 0, y: (bounds.height - h) / 2, width: w, height: h)
+        }
+    }
+
+    private func allocPointerId() -> UInt8? {
+        let used = Set(activeTouches.values.map(\.pointerId))
+        for i in UInt8(0)..<10 where !used.contains(i) {
+            return i
+        }
+        return nil
+    }
+
+    private func normalizedPoint(for touch: UITouch) -> CGPoint {
+        let rect = videoFrameInBounds()
+        guard rect.width > 0, rect.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
+        let pt = touch.location(in: self)
+        let nx = (pt.x - rect.minX) / rect.width
+        let ny = (pt.y - rect.minY) / rect.height
+        return CGPoint(x: nx, y: ny)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let key = ObjectIdentifier(touch)
+            guard activeTouches[key] == nil, let pid = allocPointerId() else { continue }
+            let loc = touch.location(in: self)
+            let now = touch.timestamp
+            activeTouches[key] = (pid, now, loc)
+            let norm = normalizedPoint(for: touch)
+            onTouch?(ControlPacket.actionDown, pid, Float(norm.x), Float(norm.y), 0)
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let key = ObjectIdentifier(touch)
+            guard var info = activeTouches[key] else { continue }
+            let loc = touch.location(in: self)
+            if abs(loc.x - info.lastPt.x) < 4 && abs(loc.y - info.lastPt.y) < 4 {
+                continue
+            }
+            info.lastPt = loc
+            activeTouches[key] = info
+            let offsetMs = Int32(max(0, (touch.timestamp - info.downTime) * 1000))
+            let norm = normalizedPoint(for: touch)
+            onTouch?(ControlPacket.actionMove, info.pointerId, Float(norm.x), Float(norm.y), offsetMs)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches)
+    }
+
+    private func finishTouches(_ touches: Set<UITouch>) {
+        for touch in touches {
+            let key = ObjectIdentifier(touch)
+            guard let info = activeTouches.removeValue(forKey: key) else { continue }
+            let offsetMs = Int32(max(0, (touch.timestamp - info.downTime) * 1000))
+            let norm = normalizedPoint(for: touch)
+            onTouch?(ControlPacket.actionUp, info.pointerId, Float(norm.x), Float(norm.y), offsetMs)
+        }
+    }
+}

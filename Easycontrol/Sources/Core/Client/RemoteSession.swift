@@ -1,0 +1,366 @@
+import Foundation
+import AVFoundation
+import UIKit
+import Combine
+
+@MainActor
+final class RemoteSession: ObservableObject, Identifiable {
+    let id: String
+    let device: Device
+
+    @Published var isConnecting = true
+    @Published var progressText = "正在连接…"
+    @Published var isConnected = false
+    @Published var errorMessage: String?
+    @Published var videoSize: CGSize = CGSize(width: 1080, height: 2400)
+    @Published var showNavBar: Bool
+    @Published var lightOn: Bool = true
+    @Published var isMinimized: Bool = false
+
+    let displayLayer = AVSampleBufferDisplayLayer()
+
+    private var stream: ClientStream?
+    private var videoDecoder: VideoDecoder?
+    private var audioDecoder: AudioDecoder?
+    private var cameraStreamer: CameraStreamer?
+    private var microphoneRelay: MicrophoneRelay?
+    private var keepAliveTimer: Timer?
+    private var lastClipboardText: String = ""
+    private var isClosed = false
+    private let sendQueue = DispatchQueue(label: "easycontrol.session.send", qos: .userInteractive)
+
+    init(device: Device) {
+        self.id = device.uuid
+        self.device = device
+        self.showNavBar = device.showNavBarOnConnect
+        self.displayLayer.videoGravity = .resizeAspect
+    }
+
+    func start() {
+        isConnecting = true
+        errorMessage = nil
+        let stream = ClientStream(device: device) { [weak self] text in
+            Task { @MainActor in
+                self?.progressText = text
+            }
+        }
+        self.stream = stream
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                try stream.connect()
+                Task { @MainActor [weak self] in
+                    self?.onConnected(stream: stream)
+                }
+            } catch {
+                stream.close()
+                Task { @MainActor [weak self] in
+                    guard let self, !self.isClosed else { return }
+                    self.isConnecting = false
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func cancelConnect() {
+        isClosed = true
+        stream?.cancelConnect()
+        isConnecting = false
+        SessionManager.shared.removeSession(uuid: id)
+    }
+
+    private func onConnected(stream: ClientStream) {
+        guard !isClosed else {
+            stream.close()
+            return
+        }
+        isConnecting = false
+        isConnected = true
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        if !device.isTempDevice {
+            let brand = stream.readDeviceBrand()
+            if !brand.isEmpty {
+                DeviceStore.shared.updateBrand(uuid: device.uuid, brand: brand)
+            }
+        }
+
+        startReaders(stream: stream)
+        startTimers()
+
+        // Startup actions
+        if device.customResolutionOnConnect {
+            sendPacket(ControlPacket.changeResolution(
+                width: Int32(device.customResolutionWidth),
+                height: Int32(device.customResolutionHeight)
+            ))
+        }
+        if !device.isTempDevice && device.wakeOnConnect {
+            sendPacket(ControlPacket.powerEvent(mode: 1))
+        }
+        if !device.isTempDevice && device.lightOffOnConnect {
+            lightOn = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                self?.sendPacket(ControlPacket.lightEvent(on: false))
+            }
+        }
+    }
+
+    private func startReaders(stream: ClientStream) {
+        // Main stream reader
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                let hasAudio = (try stream.readByteFromMain()) == 1
+                let useOpus = hasAudio && ((try stream.readByteFromMain()) == 1)
+                if hasAudio {
+                    self.startAudioReader(stream: stream, useOpus: useOpus)
+                }
+                while !self.isClosed {
+                    let eventType = try stream.readByteFromMain()
+                    switch eventType {
+                    case 2: // CLIPBOARD_EVENT
+                        let len = Int(try stream.readInt32FromMain())
+                        if len > 0 && len <= 65536 {
+                            let data = try stream.readExactFromMain(count: len)
+                            if let text = String(data: data, encoding: .utf8) {
+                                Task { @MainActor [weak self] in
+                                    self?.lastClipboardText = text
+                                    UIPasteboard.general.string = text
+                                }
+                            }
+                        }
+                    case 3: // CHANGE_SIZE_EVENT
+                        let data = try stream.readExactFromMain(count: 8)
+                        let w = data.subdata(in: 0..<4).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian }
+                        let h = data.subdata(in: 4..<8).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian }
+                        if w > 100 && h > 100 {
+                            Task { @MainActor [weak self] in
+                                self?.videoSize = CGSize(width: CGFloat(w), height: CGFloat(h))
+                            }
+                        }
+                    case 4: // CAMERA_DEMAND_EVENT
+                        let open = (try stream.readByteFromMain()) == 1
+                        let facing = Int(try stream.readByteFromMain())
+                        Task { @MainActor [weak self] in
+                            self?.handleCameraDemand(open: open, facing: facing)
+                        }
+                    case 5: // REQUEST_SYNC_EVENT
+                        Task { @MainActor [weak self] in
+                            self?.cameraStreamer?.requestSyncFrame()
+                        }
+                    case 6: // MICROPHONE_DEMAND_EVENT
+                        let demanded = (try stream.readByteFromMain()) != 0
+                        Task { @MainActor [weak self] in
+                            self?.handleMicrophoneDemand(demanded: demanded)
+                        }
+                    default:
+                        break
+                    }
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.handleStreamDisconnected(reason: error.localizedDescription)
+                }
+            }
+        }
+
+        // Video stream reader
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            guard let self else { return }
+            do {
+                let useH265 = (try stream.readByteFromVideo()) == 1
+                let w = Int(try stream.readInt32FromVideo())
+                let h = Int(try stream.readInt32FromVideo())
+                if w > 100 && h > 100 {
+                    Task { @MainActor [weak self] in
+                        self?.videoSize = CGSize(width: CGFloat(w), height: CGFloat(h))
+                    }
+                }
+                let csd0 = try stream.readFrameFromVideo()
+                let csd1 = useH265 ? nil : (try stream.readFrameFromVideo())
+                let decoder = VideoDecoder(useH265: useH265, displayLayer: self.displayLayer, csd0: csd0, csd1: csd1)
+                self.videoDecoder = decoder
+
+                while !self.isClosed {
+                    let frame = try stream.readFrameFromVideo()
+                    decoder.decode(frame: frame)
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.handleStreamDisconnected(reason: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func startAudioReader(stream: ClientStream, useOpus: Bool) {
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            guard let self else { return }
+            do {
+                let csd0 = try stream.readFrameFromAudio()
+                let decoder = try AudioDecoder(useOpus: useOpus, csd0: csd0)
+                self.audioDecoder = decoder
+                while !self.isClosed {
+                    let frame = try stream.readFrameFromAudio()
+                    decoder.decode(frame: frame)
+                }
+            } catch {
+                // Audio stream ended
+            }
+        }
+    }
+
+    private func startTimers() {
+        keepAliveTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isClosed else { return }
+                self.sendPacket(ControlPacket.keepAlive())
+                self.checkClipboard()
+            }
+        }
+    }
+
+    private func checkClipboard() {
+        guard device.listenClip else { return }
+        if let text = UIPasteboard.general.string, !text.isEmpty, text != lastClipboardText {
+            lastClipboardText = text
+            if let pkt = ControlPacket.clipboardEvent(text) {
+                sendPacket(pkt)
+            }
+        }
+    }
+
+    // MARK: - Actions
+    func sendPacket(_ data: Data) {
+        guard !isClosed, let stream else { return }
+        sendQueue.async { [weak self] in
+            do {
+                try stream.writeToMain(data)
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.handleStreamDisconnected(reason: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func sendTouch(action: UInt8, pointerId: UInt8, x: Float, y: Float, offsetTime: Int32) {
+        sendPacket(ControlPacket.touchEvent(action: action, pointerId: pointerId, x: x, y: y, offsetTime: offsetTime))
+    }
+
+    func sendKey(_ keycode: Int32, meta: Int32 = 0) {
+        sendPacket(ControlPacket.keyEvent(key: keycode, meta: meta))
+    }
+
+    func sendInputText(_ text: String) {
+        for ch in text {
+            if let pkt = ControlPacket.keyEvent(for: ch) {
+                sendPacket(pkt)
+            }
+        }
+    }
+
+    func toggleLight() {
+        lightOn.toggle()
+        sendPacket(ControlPacket.lightEvent(on: lightOn))
+    }
+
+    func sendPowerToggle() { sendPacket(ControlPacket.powerEvent(mode: -1)) }
+    func sendRotate() { sendPacket(ControlPacket.rotateEvent()) }
+    func sendBack() { sendKey(ControlPacket.keycodeBack) }
+    func sendHome() { sendKey(ControlPacket.keycodeHome) }
+    func sendSwitch() { sendKey(ControlPacket.keycodeAppSwitch) }
+
+    func updateAdaptiveRatio(_ ratio: Float) {
+        guard !device.customResolutionOnConnect && device.changeResolutionOnRunning else { return }
+        sendPacket(ControlPacket.changeResolution(ratio: ratio))
+    }
+
+    func openFocusedAppSession() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                let pkg = try DeviceOperations(device: self.device).focusedPackage()
+                guard !pkg.isEmpty else { return }
+                let temp = self.device.cloned(newUuid: UUID().uuidString, newName: "----")
+                var tempMutable = temp
+                tempMutable.startApp = pkg
+                let finalTemp = tempMutable
+                Task { @MainActor in
+                    SessionManager.shared.startSession(for: finalTemp)
+                }
+            } catch {
+                // Ignore if unavailable
+            }
+        }
+    }
+
+    private func handleCameraDemand(open: Bool, facing: Int) {
+        guard device.isCameraRelayEnabled, let stream else { return }
+        if !open {
+            cameraStreamer?.stop()
+            cameraStreamer = nil
+            return
+        }
+        if let existing = cameraStreamer, existing.lensFacing == facing { return }
+        cameraStreamer?.stop()
+        let streamer = CameraStreamer(device: device, stream: stream, lensFacing: facing)
+        cameraStreamer = streamer
+        streamer.start()
+    }
+
+    private func handleMicrophoneDemand(demanded: Bool) {
+        guard device.isMicrophoneRelayEnabled, let stream, stream.isOpCoreServer else { return }
+        if !demanded {
+            microphoneRelay?.stop()
+            microphoneRelay = nil
+            return
+        }
+        if microphoneRelay != nil { return }
+        let relay = MicrophoneRelay(stream: stream, gainDb: device.microphoneRelayGainDb)
+        microphoneRelay = relay
+        relay.start()
+    }
+
+    private func handleStreamDisconnected(reason: String) {
+        guard !isClosed else { return }
+        let shouldReconnect = device.reconnectOnClose
+        close(userInitiated: false)
+        if shouldReconnect {
+            SessionManager.shared.startSession(for: device)
+        }
+    }
+
+    func close(userInitiated: Bool = true) {
+        if isClosed { return }
+        isClosed = true
+        keepAliveTimer?.invalidate()
+        keepAliveTimer = nil
+
+        if isConnected && !device.isTempDevice {
+            if device.lockOnClose {
+                try? stream?.writeToMain(ControlPacket.powerEvent(mode: 0))
+            } else if device.lightOnClose {
+                try? stream?.writeToMain(ControlPacket.lightEvent(on: true))
+            }
+        }
+
+        cameraStreamer?.stop()
+        cameraStreamer = nil
+        microphoneRelay?.stop()
+        microphoneRelay = nil
+        videoDecoder?.release()
+        videoDecoder = nil
+        audioDecoder?.release()
+        audioDecoder = nil
+        stream?.close()
+        stream = nil
+
+        isConnected = false
+        isConnecting = false
+        SessionManager.shared.removeSession(uuid: id)
+    }
+}

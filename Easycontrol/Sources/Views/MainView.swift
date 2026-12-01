@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 struct MainView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -15,7 +14,17 @@ struct MainView: View {
     @State private var actionMenuAnchor: CGPoint = .zero
     @State private var browsingDevice: Device?
     @State private var pushTargetDevice: Device?
+
     @State private var draggingDeviceId: String?
+    @State private var dragStartWindowY: CGFloat = 0
+    @State private var dragSwapAdjustment: CGFloat = 0
+    @State private var dragOffsetY: CGFloat = 0
+    @State private var rowFrames: [String: CGRect] = [:]
+
+    @State private var openSwipeUuid: String?
+    @State private var swipeDragUuid: String?
+    @State private var swipeDeltaX: CGFloat = 0
+
     @State private var showSettings = false
     @State private var statusMessage: String?
     @State private var isOperating = false
@@ -40,55 +49,20 @@ struct MainView: View {
                     if store.devices.isEmpty {
                         emptyState
                     } else {
-                        List {
-                            ForEach(store.devices) { device in
-                                deviceCard(device)
-                                    .listRowBackground(Color.clear)
-                                    .listRowSeparator(.hidden)
-                                    .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
-                                    .onDrop(
-                                        of: [.text],
-                                        delegate: DeviceCardDropDelegate(
-                                            targetUuid: device.uuid,
-                                            onEnter: { targetUuid in
-                                                guard let draggingId = draggingDeviceId,
-                                                      draggingId != targetUuid,
-                                                      let fromIndex = store.devices.firstIndex(where: { $0.uuid == draggingId }),
-                                                      let toIndex = store.devices.firstIndex(where: { $0.uuid == targetUuid }) else {
-                                                    return
-                                                }
-                                                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                                                    store.move(
-                                                        from: IndexSet(integer: fromIndex),
-                                                        to: toIndex > fromIndex ? toIndex + 1 : toIndex
-                                                    )
-                                                }
-                                            },
-                                            onFinish: {
-                                                draggingDeviceId = nil
-                                            }
-                                        )
-                                    )
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button(role: .destructive) {
-                                            store.delete(device)
-                                        } label: {
-                                            Label(L("删除", "Delete"), systemImage: "trash")
-                                        }
-
-                                        Button {
-                                            editingDevice = device
-                                        } label: {
-                                            Label(L("设置", "Settings"), systemImage: "slider.horizontal.3")
-                                        }
-                                        .tint(.blue)
-                                    }
+                        ScrollView {
+                            VStack(spacing: 14) {
+                                ForEach(store.devices) { device in
+                                    swipeableDeviceRow(device)
+                                }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 7)
+                            .padding(.bottom, 100)
                         }
-                        .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
-                        .safeAreaInset(edge: .bottom) {
-                            Color.clear.frame(height: 96)
+                        .coordinateSpace(name: "deviceList")
+                        .scrollDisabled(draggingDeviceId != nil)
+                        .onPreferenceChange(DeviceRowFrameKey.self) { frames in
+                            rowFrames = frames
                         }
                     }
                 }
@@ -395,16 +369,154 @@ struct MainView: View {
         }
     }
 
-    private func deviceCard(_ device: Device) -> some View {
+    private func swipeableDeviceRow(_ device: Device) -> some View {
+        let isDraggingThis = draggingDeviceId == device.uuid
+        let restX: CGFloat = (openSwipeUuid == device.uuid) ? -132 : 0
+        let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
+        let totalSwipeX = min(12, max(-148, restX + activeDeltaX))
+
+        return ZStack(alignment: .trailing) {
+            if totalSwipeX < -4 && !isDraggingThis {
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            openSwipeUuid = nil
+                        }
+                        editingDevice = device
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text(L("设置", "Settings"))
+                                .font(.caption2.weight(.medium))
+                        }
+                        .frame(width: 58)
+                        .frame(maxHeight: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.blue)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+
+                    Button(role: .destructive) {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            openSwipeUuid = nil
+                        }
+                        store.delete(device)
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text(L("删除", "Delete"))
+                                .font(.caption2.weight(.medium))
+                        }
+                        .frame(width: 58)
+                        .frame(maxHeight: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(AppTheme.alert)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                }
+                .padding(.vertical, 2)
+                .transition(.opacity)
+            }
+
+            deviceCard(device, isDraggingThis: isDraggingThis)
+                .offset(x: isDraggingThis ? 0 : totalSwipeX)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard draggingDeviceId == nil else { return }
+                            if swipeDragUuid != device.uuid {
+                                guard abs(value.translation.width) > abs(value.translation.height) * 1.35 else { return }
+                                if openSwipeUuid != nil && openSwipeUuid != device.uuid {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        openSwipeUuid = nil
+                                    }
+                                }
+                                swipeDragUuid = device.uuid
+                            }
+                            swipeDeltaX = value.translation.width
+                        }
+                        .onEnded { value in
+                            guard swipeDragUuid == device.uuid else { return }
+                            let projected = restX + value.translation.width
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                                openSwipeUuid = (projected < -60) ? device.uuid : nil
+                                swipeDragUuid = nil
+                                swipeDeltaX = 0
+                            }
+                        }
+                )
+        }
+        .background(
+            GeometryReader { g in
+                Color.clear.preference(
+                    key: DeviceRowFrameKey.self,
+                    value: [device.uuid: g.frame(in: .named("deviceList"))]
+                )
+            }
+        )
+        .offset(y: isDraggingThis ? dragOffsetY : 0)
+        .scaleEffect(isDraggingThis ? 1.03 : 1.0)
+        .zIndex(isDraggingThis ? 100 : 0)
+    }
+
+    private func handleReorderChanged(deviceUuid: String, windowY: CGFloat) {
+        let rawOffset = windowY - dragStartWindowY - dragSwapAdjustment
+        dragOffsetY = rawOffset
+
+        guard let idx = store.devices.firstIndex(where: { $0.uuid == deviceUuid }),
+              let myFrame = rowFrames[deviceUuid] else { return }
+        let draggedMidY = myFrame.midY + rawOffset
+
+        if rawOffset > 0, idx + 1 < store.devices.count {
+            let nextUuid = store.devices[idx + 1].uuid
+            if let nextFrame = rowFrames[nextUuid] {
+                let step = nextFrame.midY - myFrame.midY
+                if step > 10 && draggedMidY > nextFrame.midY - 6 {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                        store.move(from: IndexSet(integer: idx), to: idx + 2)
+                    }
+                    dragSwapAdjustment += step
+                    dragOffsetY = windowY - dragStartWindowY - dragSwapAdjustment
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+            }
+        } else if rawOffset < 0, idx - 1 >= 0 {
+            let prevUuid = store.devices[idx - 1].uuid
+            if let prevFrame = rowFrames[prevUuid] {
+                let step = myFrame.midY - prevFrame.midY
+                if step > 10 && draggedMidY < prevFrame.midY + 6 {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                        store.move(from: IndexSet(integer: idx), to: idx - 1)
+                    }
+                    dragSwapAdjustment -= step
+                    dragOffsetY = windowY - dragStartWindowY - dragSwapAdjustment
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+            }
+        }
+    }
+
+    private func deviceCard(_ device: Device, isDraggingThis: Bool) -> some View {
         let colors = AppTheme.badgeColors(for: device.uuid)
         return HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(colors.bg)
                     .frame(width: 50, height: 50)
-                Image(systemName: AppTheme.brandSymbol(for: device.cachedBrand))
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(colors.fg)
+                if let assetName = AppTheme.brandAssetName(for: device.cachedBrand) {
+                    Image(assetName)
+                        .resizable()
+                        .renderingMode(.template)
+                        .scaledToFit()
+                        .frame(width: 26, height: 26)
+                        .foregroundColor(colors.fg)
+                } else {
+                    Image(systemName: "iphone.gen3")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(colors.fg)
+                }
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -463,43 +575,72 @@ struct MainView: View {
 
             Spacer()
 
-            Button {
-                editingDevice = device
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 16))
-                    .foregroundColor(AppTheme.onCardBackgroundSecond)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onDrag {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                draggingDeviceId = device.uuid
-                return NSItemProvider(object: device.uuid as NSString)
-            } preview: {
-                HStack(spacing: 8) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(device.name)
-                        .font(.subheadline.weight(.semibold))
-                }
-                .foregroundColor(AppTheme.onCardBackground)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: Capsule())
-            }
+            Image(systemName: isDraggingThis ? "line.3.horizontal" : "slider.horizontal.3")
+                .font(.system(size: 16, weight: isDraggingThis ? .bold : .regular))
+                .foregroundColor(isDraggingThis ? .accentColor : AppTheme.onCardBackgroundSecond)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+                .overlay(
+                    ReorderHandleOverlay(
+                        onTap: {
+                            if openSwipeUuid != nil {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                    openSwipeUuid = nil
+                                }
+                                return
+                            }
+                            editingDevice = device
+                        },
+                        onDragBegan: { windowY in
+                            withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
+                                openSwipeUuid = nil
+                            }
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            dragStartWindowY = windowY
+                            dragSwapAdjustment = 0
+                            dragOffsetY = 0
+                            withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
+                                draggingDeviceId = device.uuid
+                            }
+                        },
+                        onDragChanged: { windowY in
+                            handleReorderChanged(deviceUuid: device.uuid, windowY: windowY)
+                        },
+                        onDragEnded: {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                dragOffsetY = 0
+                                draggingDeviceId = nil
+                            }
+                        }
+                    )
+                )
         }
         .padding(14)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+        .shadow(
+            color: .black.opacity(isDraggingThis ? 0.26 : 0.06),
+            radius: isDraggingThis ? 18 : 8,
+            y: isDraggingThis ? 8 : 3
+        )
         .overlay(
             CardTouchOverlay(
-                trailingPassthroughWidth: 54,
+                trailingPassthroughWidth: 58,
                 onTap: {
+                    if openSwipeUuid != nil {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            openSwipeUuid = nil
+                        }
+                        return
+                    }
                     sessionManager.startSession(for: device)
                 },
                 onLongPress: { globalPt in
+                    if openSwipeUuid != nil {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            openSwipeUuid = nil
+                        }
+                        return
+                    }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     actionMenuAnchor = globalPt
                     actionMenuDevice = device
@@ -717,25 +858,78 @@ private struct CardTouchOverlay: UIViewRepresentable {
     }
 }
 
-private struct DeviceCardDropDelegate: DropDelegate {
-    let targetUuid: String
-    let onEnter: @MainActor (String) -> Void
-    let onFinish: @MainActor () -> Void
+private struct DeviceRowFrameKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
 
-    func dropEntered(info: DropInfo) {
-        MainActor.assumeIsolated {
-            onEnter(targetUuid)
-        }
+private struct ReorderHandleOverlay: UIViewRepresentable {
+    let onTap: () -> Void
+    let onDragBegan: (CGFloat) -> Void
+    let onDragChanged: (CGFloat) -> Void
+    let onDragEnded: () -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.22
+        longPress.allowableMovement = 24
+
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(longPress)
+        return view
     }
 
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onTap = onTap
+        context.coordinator.onDragBegan = onDragBegan
+        context.coordinator.onDragChanged = onDragChanged
+        context.coordinator.onDragEnded = onDragEnded
     }
 
-    func performDrop(info: DropInfo) -> Bool {
-        MainActor.assumeIsolated {
-            onFinish()
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap, onDragBegan: onDragBegan, onDragChanged: onDragChanged, onDragEnded: onDragEnded)
+    }
+
+    final class Coordinator: NSObject {
+        var onTap: () -> Void
+        var onDragBegan: (CGFloat) -> Void
+        var onDragChanged: (CGFloat) -> Void
+        var onDragEnded: () -> Void
+
+        init(
+            onTap: @escaping () -> Void,
+            onDragBegan: @escaping (CGFloat) -> Void,
+            onDragChanged: @escaping (CGFloat) -> Void,
+            onDragEnded: @escaping () -> Void
+        ) {
+            self.onTap = onTap
+            self.onDragBegan = onDragBegan
+            self.onDragChanged = onDragChanged
+            self.onDragEnded = onDragEnded
         }
-        return true
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            let y = recognizer.location(in: nil).y
+            switch recognizer.state {
+            case .began:
+                onDragBegan(y)
+            case .changed:
+                onDragChanged(y)
+            case .ended, .cancelled, .failed:
+                onDragEnded()
+            default:
+                break
+            }
+        }
     }
 }

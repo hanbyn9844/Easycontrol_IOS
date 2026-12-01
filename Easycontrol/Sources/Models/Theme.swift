@@ -55,6 +55,22 @@ enum AppTheme {
         }
     }
 
+    static func brandAssetName(for brand: String) -> String? {
+        switch brand.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "samsung": return "brand_samsung"
+        case "xiaomi", "redmi", "poco": return "brand_xiaomi"
+        case "google": return "brand_google"
+        case "huawei": return "brand_huawei"
+        case "oneplus": return "brand_oneplus"
+        case "oppo": return "brand_oppo"
+        case "vivo": return "brand_vivo"
+        case "honor": return "brand_honor"
+        case "motorola", "moto": return "brand_motorola"
+        case "sony": return "brand_sony"
+        default: return nil
+        }
+    }
+
     static func brandDisplayLabel(for brand: String) -> String? {
         let b = brand.trimmingCharacters(in: .whitespacesAndNewlines)
         return b.isEmpty ? nil : b.capitalized

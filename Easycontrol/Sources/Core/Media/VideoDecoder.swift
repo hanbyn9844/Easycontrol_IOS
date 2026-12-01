@@ -194,6 +194,7 @@ final class VideoDecoder: @unchecked Sendable {
 
     private func enqueueNALUs(_ nalus: [Data], formatDescription: CMVideoFormatDescription, isKeyFrame: Bool, forceFlushFirst: Bool = false) {
         let totalLength = nalus.reduce(0) { $0 + 4 + $1.count }
+        guard totalLength > 4 else { return }
         var avccData = Data(capacity: totalLength)
         for nalu in nalus {
             var lenBE = UInt32(nalu.count).bigEndian
@@ -237,8 +238,10 @@ final class VideoDecoder: @unchecked Sendable {
         )
         guard sampleStatus == noErr, let sampleBuffer else { return }
 
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: true) {
-            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: true),
+           CFArrayGetCount(attachments) > 0,
+           let rawPtr = CFArrayGetValueAtIndex(attachments, 0) {
+            let dict = unsafeBitCast(rawPtr, to: CFMutableDictionary.self)
             CFDictionarySetValue(
                 dict,
                 Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),

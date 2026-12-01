@@ -207,6 +207,9 @@ final class TcpSocket: @unchecked Sendable {
 
     func readExact(count: Int) throws -> Data {
         if count == 0 { return Data() }
+        guard count > 0, count <= 64 * 1024 * 1024 else {
+            throw SocketError.readFailed("Invalid read count: \(count)")
+        }
         var buffer = Data(count: count)
         var totalRead = 0
 

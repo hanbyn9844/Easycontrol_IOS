@@ -121,7 +121,7 @@ final class AdbStream: @unchecked Sendable {
     func write(_ data: Data) throws {
         guard let client else { throw SocketError.closed }
         var offset = 0
-        let maxChunk = Int(AdbProto.connectMaxData)
+        let maxChunk = max(1024, min(Int(AdbProto.connectMaxData), client.maxPayload))
         while offset < data.count {
             let chunkLen = min(maxChunk, data.count - offset)
             let chunk = data.subdata(in: offset..<(offset + chunkLen))
@@ -145,6 +145,9 @@ final class AdbStream: @unchecked Sendable {
 
     func readExact(count: Int) throws -> Data {
         if count == 0 { return Data() }
+        guard count > 0, count <= 64 * 1024 * 1024 else {
+            throw SocketError.readFailed("Invalid ADB stream read count: \(count)")
+        }
         cond.lock()
         defer { cond.unlock() }
         while buffer.count - readOffset < count {
@@ -222,6 +225,7 @@ final class AdbClient: @unchecked Sendable {
     private var nextLocalId: UInt32 = 1
     private var readerThread: Thread?
     private var _isClosed = false
+    fileprivate var maxPayload: Int = Int(AdbProto.connectMaxData)
 
     var isClosed: Bool { socket.isClosed || _isClosed }
 
@@ -248,6 +252,9 @@ final class AdbClient: @unchecked Sendable {
         let arg0 = le32(4)
         let arg1 = le32(8)
         let len = Int(le32(12))
+        guard len >= 0, len <= 16 * 1024 * 1024 else {
+            throw SocketError.readFailed("Invalid ADB packet len=\(len)")
+        }
         let payload = len > 0 ? try socket.readExact(count: len) : Data()
         return (cmd, arg0, arg1, payload)
     }
@@ -264,9 +271,12 @@ final class AdbClient: @unchecked Sendable {
         var sentPublicKey = false
         while true {
             let msg = try readAdbMessage()
-            AppLogger.log("ADB", "Handshake recv cmd=0x\(String(msg.cmd, radix: 16)) arg0=\(msg.arg0) len=\(msg.payload.count)")
+            AppLogger.log("ADB", "Handshake recv cmd=0x\(String(msg.cmd, radix: 16)) arg0=\(msg.arg0) arg1=\(msg.arg1) len=\(msg.payload.count)")
             if msg.cmd == AdbProto.cmdCnxn {
-                AppLogger.log("ADB", "Handshake CNXN OK: \(String(data: msg.payload, encoding: .utf8) ?? "")")
+                if msg.arg1 >= 1024 {
+                    self.maxPayload = min(Int(AdbProto.connectMaxData), Int(msg.arg1))
+                }
+                AppLogger.log("ADB", "Handshake CNXN OK maxPayload=\(self.maxPayload): \(String(data: msg.payload, encoding: .utf8) ?? "")")
                 return
             } else if msg.cmd == AdbProto.cmdAuth && msg.arg0 == AdbProto.authTypeToken {
                 if !sentPublicKey {

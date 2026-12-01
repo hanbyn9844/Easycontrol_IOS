@@ -290,13 +290,16 @@ final class ClientStream: @unchecked Sendable {
 
         try checkCancelled()
         let lsOut = (try? adb.runAdbCmd("ls /data/local/tmp/easycontrol_*")) ?? ""
+        AppLogger.log("ADB", "Server jar check contains=\(lsOut.contains(Self.serverName))")
         if !lsOut.contains(Self.serverName) {
             _ = try? adb.runAdbCmd("rm -f /data/local/tmp/easycontrol_*")
             guard let jarURL = Bundle.main.url(forResource: "easycontrol_server", withExtension: "jar"),
                   let jarData = try? Data(contentsOf: jarURL) else {
                 throw SocketError.readFailed("Missing bundled easycontrol_server.jar")
             }
+            AppLogger.log("ADB", "Pushing easycontrol_server.jar bytes=\(jarData.count)")
             try adb.pushFile(data: jarData, remotePath: Self.serverName)
+            AppLogger.log("ADB", "Push server jar complete")
         }
         try launchServer(adb: adb)
     }
@@ -304,20 +307,22 @@ final class ClientStream: @unchecked Sendable {
     private func launchServer(adb: AdbClient) throws {
         try checkCancelled()
         progress("正在启动服务端…")
+        AppLogger.log("ADB", "Opening shell to launch Server")
         let shell = try adb.getShell()
         self.shellStream = shell
         let cmd = "exec app_process -Djava.class.path=\(Self.serverName) / top.saymzx.easycontrol.server.Server"
             + " serverPort=\(Device.adbForwardPort)"
-            + " listenClip=\(device.listenClip ? 1 : 0)"
-            + " isAudio=\(device.isAudio ? 1 : 0)"
-            + " maxSize=\(device.maxSize)"
-            + " maxFps=\(device.maxFps)"
-            + " maxVideoBit=\(device.maxVideoBit)"
-            + " fluentMode=\(device.fluentMode ? 1 : 0)"
-            + " keepAwake=\(device.keepWakeOnRunning ? 1 : 0)"
-            + " supportH265=\((device.useH265 && Self.supportH265) ? 1 : 0)"
+            + " listenClip=\(activeDevice.listenClip ? 1 : 0)"
+            + " isAudio=\(activeDevice.isAudio ? 1 : 0)"
+            + " maxSize=\(activeDevice.maxSize)"
+            + " maxFps=\(activeDevice.maxFps)"
+            + " maxVideoBit=\(activeDevice.maxVideoBit)"
+            + " fluentMode=\(activeDevice.fluentMode ? 1 : 0)"
+            + " keepAwake=\(activeDevice.keepWakeOnRunning ? 1 : 0)"
+            + " supportH265=\((activeDevice.useH265 && Self.supportH265) ? 1 : 0)"
             + " supportOpus=\(Self.supportOpus ? 1 : 0)"
-            + " startApp=\(device.startApp) \n"
+            + " startApp=\(activeDevice.startApp) \n"
+        AppLogger.log("ADB", "Launching: \(cmd.trimmingCharacters(in: .whitespacesAndNewlines))")
         try shell.write(Data(cmd.utf8))
     }
 

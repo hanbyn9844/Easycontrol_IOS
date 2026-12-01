@@ -169,7 +169,7 @@ final class AudioDecoder: @unchecked Sendable {
             nil
         )
 
-        if (status == noErr || status == -1), ioOutputDataPacketSize > 0 {
+        if (status == noErr || status == -1), ioOutputDataPacketSize > 0, !isClosed, engine.isRunning {
             pcmBuffer.frameLength = ioOutputDataPacketSize
             playerNode.scheduleBuffer(pcmBuffer, completionHandler: nil)
         }

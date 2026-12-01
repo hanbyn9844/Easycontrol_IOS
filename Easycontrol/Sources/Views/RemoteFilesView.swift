@@ -192,7 +192,7 @@ struct RemoteFilesView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.regular, in: .capsule)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }

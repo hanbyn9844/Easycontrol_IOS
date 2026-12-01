@@ -145,24 +145,30 @@ struct RemoteControlView: View {
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundColor(.white.opacity(0.9))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     if session.device.startApp.isEmpty {
                         Button { session.sendHome() } label: {
                             Image(systemName: "circle")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(.white.opacity(0.9))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         Button { session.sendSwitch() } label: {
                             Image(systemName: "square")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(.white.opacity(0.9))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .frame(height: 36)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular, in: .capsule)
                 .environment(\.colorScheme, .dark)
             }
             .padding(.horizontal, 28)
@@ -183,7 +189,7 @@ struct RemoteControlView: View {
         let curX = min(max(minX, rawX), maxX)
         let curY = min(max(60, rawY), max(60, size.height - 80))
 
-        let floatingGlass: Glass = isDockedPill ? .clear.interactive() : .regular.interactive()
+        let floatingGlass: Glass = isDockedPill ? .clear : .regular
         return ZStack {
             if isDockedPill {
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
@@ -283,21 +289,30 @@ struct RemoteControlView: View {
                         HStack(spacing: 8) {
                             ForEach(sessionManager.sessions) { item in
                                 let isCurrent = item.id == session.id
-                                let pillGlass: Glass = isCurrent
-                                    ? .regular.tint(.white.opacity(0.28)).interactive()
-                                    : .regular.interactive()
-                                Button {
-                                    showMoreMenu = false
-                                    sessionManager.restoreSession(uuid: item.id)
-                                } label: {
-                                    Text(item.displayTitle)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .glassEffect(pillGlass, in: .capsule)
+                                if isCurrent {
+                                    Button {
+                                        showMoreMenu = false
+                                        sessionManager.restoreSession(uuid: item.id)
+                                    } label: {
+                                        Text(item.displayTitle)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundColor(.white)
+                                    }
+                                    .buttonStyle(.glassProminent)
+                                    .tint(.white.opacity(0.3))
+                                    .buttonBorderShape(.capsule)
+                                } else {
+                                    Button {
+                                        showMoreMenu = false
+                                        sessionManager.restoreSession(uuid: item.id)
+                                    } label: {
+                                        Text(item.displayTitle)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundColor(.white)
+                                    }
+                                    .buttonStyle(.glass)
+                                    .buttonBorderShape(.capsule)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -350,6 +365,7 @@ struct RemoteControlView: View {
         .padding(.horizontal, 28)
     }
 
+    @ViewBuilder
     private func menuTile(
         icon: String,
         title: String,
@@ -357,23 +373,40 @@ struct RemoteControlView: View {
         glassTint: Color? = nil,
         action: @escaping () -> Void
     ) -> some View {
-        let tileGlass: Glass = glassTint.map { .regular.tint($0).interactive() } ?? .regular.interactive()
-        return Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(tint)
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(tint)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+        if let glassTint {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(tint)
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(tint)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 5)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .glassEffect(tileGlass, in: .rect(cornerRadius: 14))
+            .buttonStyle(.glassProminent)
+            .tint(glassTint)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
+        } else {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(tint)
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(tint)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 5)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
         }
-        .buttonStyle(.plain)
     }
 
     private var connectingOverlay: some View {

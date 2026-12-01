@@ -81,12 +81,11 @@ struct MainView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(AppTheme.onBackground)
-                        .frame(width: 60, height: 60)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                        .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                 .padding(.bottom, 32)
 
                 // Android-style Long-Press Device Action Dialog positioned at press point
@@ -263,21 +262,21 @@ struct MainView: View {
                             Text(settings.networkRoute.shortTitle)
                                 .font(.caption.weight(.semibold))
                         }
-                        .foregroundColor(AppTheme.onBackground)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .padding(.horizontal, 4)
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+
                     Button {
                         showSettings = true
                     } label: {
                         Image(systemName: "line.3.horizontal")
                             .font(.system(size: 17, weight: .semibold))
-                            .foregroundColor(AppTheme.onBackground)
-                            .frame(width: 38, height: 38)
-                            .glassEffect(.regular.interactive(), in: .circle)
+                            .frame(width: 22, height: 22)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                 }
             }
         }
@@ -305,10 +304,12 @@ struct MainView: View {
                                     .font(.caption.bold())
                                     .foregroundColor(AppTheme.onBackgroundSecond)
                             }
+                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .glassEffect(.regular, in: .capsule)
+                        .contentShape(Capsule())
                         .onTapGesture {
                             sessionManager.restoreSession(uuid: session.id)
                         }
@@ -412,7 +413,7 @@ struct MainView: View {
             .buttonStyle(.plain)
         }
         .padding(14)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
         .overlay(
             CardTouchOverlay(
@@ -483,6 +484,7 @@ struct MainView: View {
         .shadow(color: .black.opacity(0.22), radius: 24, y: 8)
     }
 
+    @ViewBuilder
     private func androidActionButton(
         title: String,
         icon: String,
@@ -490,20 +492,36 @@ struct MainView: View {
         fg: Color = AppTheme.onCardBackground,
         action: @escaping () -> Void
     ) -> some View {
-        let glassStyle: Glass = tint.map { .regular.tint($0).interactive() } ?? .regular.interactive()
-        return Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .medium))
+        if let tint {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .foregroundColor(fg)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
             }
-            .foregroundColor(fg)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .glassEffect(glassStyle, in: .rect(cornerRadius: 14))
+            .buttonStyle(.glassProminent)
+            .tint(tint)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
+        } else {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .foregroundColor(fg)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
         }
-        .buttonStyle(.plain)
     }
 
     private func resetResolution(_ device: Device) {

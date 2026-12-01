@@ -163,6 +163,7 @@ final class RemoteSession: ObservableObject, Identifiable {
                         let data = try stream.readExactFromMain(count: 8)
                         let w = data.subdata(in: 0..<4).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian }
                         let h = data.subdata(in: 4..<8).withUnsafeBytes { $0.loadUnaligned(as: Int32.self).bigEndian }
+                        AppLogger.log("MainIn", "CHANGE_SIZE_EVENT \(w)x\(h)")
                         if w > 100 && h > 100 {
                             Task { @MainActor [weak self] in
                                 self?.videoSize = CGSize(width: CGFloat(w), height: CGFloat(h))
@@ -202,6 +203,7 @@ final class RemoteSession: ObservableObject, Identifiable {
                 let useH265 = (try stream.readByteFromVideo()) == 1
                 let w = Int(try stream.readInt32FromVideo())
                 let h = Int(try stream.readInt32FromVideo())
+                AppLogger.log("VideoIn", "Header useH265=\(useH265) size=\(w)x\(h) startApp='\(self.device.startApp)'")
                 if w > 100 && h > 100 {
                     Task { @MainActor [weak self] in
                         self?.videoSize = CGSize(width: CGFloat(w), height: CGFloat(h))
@@ -209,6 +211,7 @@ final class RemoteSession: ObservableObject, Identifiable {
                 }
                 let csd0 = try stream.readFrameFromVideo()
                 let csd1 = useH265 ? nil : (try stream.readFrameFromVideo())
+                AppLogger.log("VideoIn", "csd0=\(csd0.count)B csd1=\(csd1?.count ?? 0)B")
                 let decoder = VideoDecoder(useH265: useH265, displayLayer: layer, csd0: csd0, csd1: csd1) { [weak self] in
                     Task { @MainActor [weak self] in
                         guard let self, !self.isClosed else { return }
@@ -220,8 +223,13 @@ final class RemoteSession: ObservableObject, Identifiable {
                     decoder.replayLastKeyFrame()
                 }
 
+                var frameIdx = 0
                 while !self.isClosed {
                     let frame = try stream.readFrameFromVideo()
+                    frameIdx += 1
+                    if frameIdx <= 5 {
+                        AppLogger.log("VideoIn", "Recv frame #\(frameIdx) bytes=\(frame.count)")
+                    }
                     decoder.decode(frame: frame)
                 }
             } catch {

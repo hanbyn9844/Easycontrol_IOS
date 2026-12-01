@@ -17,6 +17,7 @@ final class VideoDecoder: @unchecked Sendable {
     private var onFirstFrame: (@Sendable () -> Void)?
     private let queueLock = NSLock()
     private var pendingFrames = 0
+    private var decodedCount = 0
 
     init(useH265: Bool, displayLayer: AVSampleBufferDisplayLayer, csd0: Data, csd1: Data?, onFirstFrame: (@Sendable () -> Void)? = nil) {
         self.useH265 = useH265
@@ -30,6 +31,18 @@ final class VideoDecoder: @unchecked Sendable {
             parseParameterSets(from: csd1.subdata(in: 8..<csd1.count))
         }
         rebuildFormatDescription()
+        // If csd0 also carried a video NALU (e.g. inline IDR), decode it immediately
+        if csd0.count > 8 {
+            let nalus = Self.splitAnnexBNALUs(csd0.subdata(in: 8..<csd0.count))
+            let hasSlice = nalus.contains { nalu in
+                guard let f = nalu.first else { return false }
+                if useH265 { let t = (f >> 1) & 0x3F; return t < 32 }
+                else { let t = f & 0x1F; return t != 7 && t != 8 }
+            }
+            if hasSlice {
+                decode(frame: csd0)
+            }
+        }
     }
 
     func decode(frame: Data) {
@@ -146,6 +159,9 @@ final class VideoDecoder: @unchecked Sendable {
             }
             if status == noErr, let newDesc {
                 self.formatDescription = newDesc
+                AppLogger.log("VideoDec", "HEVC FormatDescription OK")
+            } else {
+                AppLogger.log("VideoDec", "HEVC FormatDescription failed status=\(status)")
             }
         } else {
             guard let sps, let pps else { return }
@@ -169,6 +185,9 @@ final class VideoDecoder: @unchecked Sendable {
             }
             if status == noErr, let newDesc {
                 self.formatDescription = newDesc
+                AppLogger.log("VideoDec", "H264 FormatDescription OK")
+            } else {
+                AppLogger.log("VideoDec", "H264 FormatDescription failed status=\(status)")
             }
         }
     }
@@ -241,12 +260,17 @@ final class VideoDecoder: @unchecked Sendable {
                 renderer.flush()
             }
             renderer.enqueue(sampleBuffer)
+            self.decodedCount += 1
             if renderer.status == .failed {
+                AppLogger.log("VideoDec", "Renderer failed status=\(renderer.status.rawValue) err=\(renderer.error?.localizedDescription ?? "none")")
                 renderer.flush()
                 if isKeyFrame {
                     renderer.enqueue(sampleBuffer)
                 }
             } else {
+                if self.decodedCount <= 3 {
+                    AppLogger.log("VideoDec", "Enqueued frame #\(self.decodedCount) key=\(isKeyFrame) len=\(totalLength)")
+                }
                 if !self.hasDisplayedAnyFrame {
                     self.hasDisplayedAnyFrame = true
                     self.onFirstFrame?()

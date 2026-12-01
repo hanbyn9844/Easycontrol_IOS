@@ -31,10 +31,7 @@ final class AppLogger: ObservableObject {
     }
 
     nonisolated static func installCrashHandler() {
-        NSSetUncaughtExceptionHandler { exception in
-            let stack = exception.callStackSymbols.prefix(12).joined(separator: " | ")
-            recordUrgent(tag: "CRASH", message: "\(exception.name.rawValue): \(exception.reason ?? "") STACK: \(stack)")
-        }
+        NSSetUncaughtExceptionHandler(easycontrolUncaughtExceptionHandler)
     }
 
     nonisolated static func log(_ tag: String, _ message: String) {
@@ -104,4 +101,12 @@ final class AppLogger: ObservableObject {
         let header = "=== Easycontrol iOS v\(ver) (\(build)) | \(time) | \(sha) ==="
         return ([header] + entries).joined(separator: "\n")
     }
+}
+
+private func easycontrolUncaughtExceptionHandler(_ exception: NSException) {
+    let stack = exception.callStackSymbols.prefix(12).joined(separator: " | ")
+    AppLogger.recordUrgent(
+        tag: "CRASH",
+        message: "\(exception.name.rawValue): \(exception.reason ?? "") STACK: \(stack)"
+    )
 }

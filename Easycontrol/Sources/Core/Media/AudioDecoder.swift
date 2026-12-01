@@ -9,6 +9,7 @@ final class AudioDecoder: @unchecked Sendable {
     private let outputFormat: AVAudioFormat
     private let decodeQueue = DispatchQueue(label: "easycontrol.audio.decode", qos: .userInteractive)
     private var isClosed = false
+    private var decodedCount = 0
 
     private static let sampleRateTable: [Double] = [
         96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
@@ -143,6 +144,8 @@ final class AudioDecoder: @unchecked Sendable {
         }
 
         let box = InputBox(data: frame, channels: outputFormat.channelCount, packetDesc: packetDesc)
+        let retainedBox = Unmanaged.passRetained(box)
+        defer { retainedBox.release() }
         var ioOutputDataPacketSize: UInt32 = maxFrames
 
         let status = AudioConverterFillComplexBuffer(
@@ -163,11 +166,16 @@ final class AudioDecoder: @unchecked Sendable {
                 outDataPacketDescription?.pointee = box.packetDescPtr
                 return noErr
             },
-            Unmanaged.passUnretained(box).toOpaque(),
+            retainedBox.toOpaque(),
             &ioOutputDataPacketSize,
             pcmBuffer.mutableAudioBufferList,
             nil
         )
+
+        decodedCount += 1
+        if decodedCount <= 3 {
+            AppLogger.log("AudioDec", "Decoded #\(decodedCount) inBytes=\(frame.count) outFrames=\(ioOutputDataPacketSize) status=\(status)")
+        }
 
         if (status == noErr || status == -1), ioOutputDataPacketSize > 0, !isClosed, engine.isRunning {
             pcmBuffer.frameLength = ioOutputDataPacketSize

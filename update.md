@@ -1,5 +1,9 @@
 # 更新记录 (Changelog)
 
+## v1.0.21 (2026-12-02)
+- **定位并修复小米设备闪崩（`EXC_BAD_ACCESS`）根本原因**：
+  - 修复 `AudioDecoder.decodeAAC` 在 Release（`-O`）编译优化下，`InputBox` 通过 `Unmanaged.passUnretained` 传入 `AudioConverterFillComplexBuffer` 后被 ARC 提前释放并回收原始缓冲区、导致首个音频帧解码时直接访问悬空指针闪退的致命问题，改为 `Unmanaged.passRetained` + `defer { release() }` 严格锁定生命周期。
+
 ## v1.0.20 (2026-12-01)
 - **真正跟手的设备列表长按排序 + 玻璃左滑操作栏**：重构设备列表为实时位置追踪交互，按住卡片右侧设置图标并上下拖移即可实时换位排序并保存；左滑卡片弹出液态玻璃「设置」「删除」快捷按钮。
 - **安卓同款手机品牌 Logo 图标**：从安卓原版导入 10 大品牌矢量图标（Xiaomi/Redmi/POCO、Samsung、Google、Huawei、Honor、OnePlus、OPPO、vivo、Motorola、Sony），识别设备品牌后卡片左侧圆角徽章直接渲染对应品牌 Logo。

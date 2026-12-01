@@ -1,7 +1,9 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct MainView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var store = DeviceStore.shared
     @ObservedObject private var sessionManager = SessionManager.shared
     @ObservedObject private var settings = AppSettings.shared
@@ -13,6 +15,7 @@ struct MainView: View {
     @State private var actionMenuAnchor: CGPoint = .zero
     @State private var browsingDevice: Device?
     @State private var pushTargetDevice: Device?
+    @State private var draggingDeviceId: String?
     @State private var showSettings = false
     @State private var statusMessage: String?
     @State private var isOperating = false
@@ -24,16 +27,8 @@ struct MainView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                ZStack {
-                    AppTheme.background
-                    RadialGradient(
-                        colors: [Color.accentColor.opacity(0.10), Color.clear],
-                        center: .topTrailing,
-                        startRadius: 20,
-                        endRadius: 360
-                    )
-                }
-                .ignoresSafeArea()
+                adaptiveBackground
+                    .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     headerBar
@@ -51,6 +46,29 @@ struct MainView: View {
                                     .listRowBackground(Color.clear)
                                     .listRowSeparator(.hidden)
                                     .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+                                    .onDrop(
+                                        of: [.text],
+                                        delegate: DeviceCardDropDelegate(
+                                            targetUuid: device.uuid,
+                                            onEnter: { targetUuid in
+                                                guard let draggingId = draggingDeviceId,
+                                                      draggingId != targetUuid,
+                                                      let fromIndex = store.devices.firstIndex(where: { $0.uuid == draggingId }),
+                                                      let toIndex = store.devices.firstIndex(where: { $0.uuid == targetUuid }) else {
+                                                    return
+                                                }
+                                                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                                    store.move(
+                                                        from: IndexSet(integer: fromIndex),
+                                                        to: toIndex > fromIndex ? toIndex + 1 : toIndex
+                                                    )
+                                                }
+                                            },
+                                            onFinish: {
+                                                draggingDeviceId = nil
+                                            }
+                                        )
+                                    )
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         Button(role: .destructive) {
                                             store.delete(device)
@@ -234,6 +252,49 @@ struct MainView: View {
         return CGPoint(x: x, y: y)
     }
 
+    private var adaptiveBackground: some View {
+        let isDark = colorScheme == .dark
+        return ZStack {
+            LinearGradient(
+                colors: isDark
+                    ? [Color(hex: 0x060A14), Color(hex: 0x04070F), Color(hex: 0x020308)]
+                    : [Color(hex: 0xECF3FC), Color(hex: 0xF5F7FC), Color(hex: 0xEAEFFA)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            RadialGradient(
+                colors: [
+                    Color(hex: isDark ? 0x2563EB : 0x60A5FA).opacity(isDark ? 0.28 : 0.24),
+                    Color.clear
+                ],
+                center: .topTrailing,
+                startRadius: 16,
+                endRadius: 380
+            )
+
+            RadialGradient(
+                colors: [
+                    Color(hex: isDark ? 0x6366F1 : 0x818CF8).opacity(isDark ? 0.20 : 0.16),
+                    Color.clear
+                ],
+                center: .leading,
+                startRadius: 20,
+                endRadius: 340
+            )
+
+            RadialGradient(
+                colors: [
+                    Color(hex: isDark ? 0x0EA5E9 : 0x38BDF8).opacity(isDark ? 0.15 : 0.14),
+                    Color.clear
+                ],
+                center: .bottomTrailing,
+                startRadius: 10,
+                endRadius: 320
+            )
+        }
+    }
+
     private var headerBar: some View {
         HStack {
             Text(L("天鹰云控", "Easycontrol"))
@@ -409,8 +470,25 @@ struct MainView: View {
                     .font(.system(size: 16))
                     .foregroundColor(AppTheme.onCardBackgroundSecond)
                     .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onDrag {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                draggingDeviceId = device.uuid
+                return NSItemProvider(object: device.uuid as NSString)
+            } preview: {
+                HStack(spacing: 8) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(device.name)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundColor(AppTheme.onCardBackground)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
         }
         .padding(14)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
@@ -636,5 +714,28 @@ private struct CardTouchOverlay: UIViewRepresentable {
             let pt = recognizer.location(in: view.window)
             onLongPress(pt)
         }
+    }
+}
+
+private struct DeviceCardDropDelegate: DropDelegate {
+    let targetUuid: String
+    let onEnter: @MainActor (String) -> Void
+    let onFinish: @MainActor () -> Void
+
+    func dropEntered(info: DropInfo) {
+        MainActor.assumeIsolated {
+            onEnter(targetUuid)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        MainActor.assumeIsolated {
+            onFinish()
+        }
+        return true
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 @MainActor
 final class DeviceStore: ObservableObject {
@@ -44,6 +45,11 @@ final class DeviceStore: ObservableObject {
 
     func delete(_ device: Device) {
         devices.removeAll { $0.uuid == device.uuid }
+        save()
+    }
+
+    func move(from source: IndexSet, to destination: Int) {
+        devices.move(fromOffsets: source, toOffset: destination)
         save()
     }
 

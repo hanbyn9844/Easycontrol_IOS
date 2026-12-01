@@ -120,17 +120,21 @@ final class RemoteSession: ObservableObject, Identifiable {
         if !device.isTempDevice && device.wakeOnConnect {
             sendPacket(ControlPacket.powerEvent(mode: 1))
         }
-        if !device.isTempDevice && device.lightOffOnConnect {
+        if !device.isTempDevice && device.lightOffOnConnect && device.startApp.isEmpty {
             lightOn = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
                 self?.sendPacket(ControlPacket.lightEvent(on: false))
             }
         }
 
-        // Fallback reveal in case first frame callback is delayed on static screen
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+        // If no video frame arrives within 5s, surface diagnostic status instead of blank black screen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
             guard let self, !self.isClosed, self.isConnected, !self.isVideoReady else { return }
-            self.isVideoReady = true
+            if !self.device.startApp.isEmpty {
+                self.progressText = L("被控端未返回单应用画面（可能不支持该应用虚拟屏），请检查被控端或尝试镜像投屏", "No video from single-app virtual display")
+            } else {
+                self.isVideoReady = true
+            }
         }
     }
 
@@ -303,11 +307,42 @@ final class RemoteSession: ObservableObject, Identifiable {
         sendPacket(ControlPacket.keyEvent(key: keycode, meta: meta))
     }
 
-    func sendInputText(_ text: String) {
-        for ch in text {
-            if let pkt = ControlPacket.keyEvent(for: ch) {
-                sendPacket(pkt)
+    func sendInputText(_ text: String, forceKeyEvents: Bool = false) {
+        guard !text.isEmpty else { return }
+        let isPureAscii = text.allSatisfy { $0.isASCII }
+        if forceKeyEvents || isPureAscii {
+            var sent = 0
+            for ch in text {
+                if let pkt = ControlPacket.keyEvent(for: ch) {
+                    sendPacket(pkt)
+                    sent += 1
+                }
             }
+            AppLogger.log("Input", "Sent \(sent) ASCII key events")
+            if !forceKeyEvents && sent == text.count { return }
+        }
+        // Clipboard + KEYCODE_PASTE (279) supports Chinese, Emoji, and arbitrary Unicode text
+        lastClipboardText = text
+        UIPasteboard.general.string = text
+        if let clipPkt = ControlPacket.clipboardEvent(text) {
+            sendPacket(clipPkt)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                self?.sendKey(ControlPacket.keycodePaste)
+            }
+            AppLogger.log("Input", "Sent clipboard + KEYCODE_PASTE len=\(text.count)")
+        }
+    }
+
+    func sendPasteText(_ text: String) {
+        guard !text.isEmpty else { return }
+        lastClipboardText = text
+        UIPasteboard.general.string = text
+        if let clipPkt = ControlPacket.clipboardEvent(text) {
+            sendPacket(clipPkt)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                self?.sendKey(ControlPacket.keycodePaste)
+            }
+            AppLogger.log("Input", "Sent paste text len=\(text.count)")
         }
     }
 

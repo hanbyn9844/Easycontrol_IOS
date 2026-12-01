@@ -13,7 +13,14 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section(header: Text(L("常规", "General"))) {
-                    Toggle(L("自动旋转", "Auto Rotate"), isOn: $settings.autoRotate)
+                    Toggle(isOn: $settings.autoRotate) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("自动旋转控制界面", "Auto-Rotate Control View"))
+                            Text(L("全屏控制时随被控端横竖屏自动旋转", "Follow remote orientation in fullscreen"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
 
                     Button {
                         settings.toggleLanguage()

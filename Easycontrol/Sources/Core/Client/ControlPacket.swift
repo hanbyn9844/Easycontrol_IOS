@@ -9,6 +9,7 @@ enum ControlPacket {
     static let keycodeBack: Int32 = 4
     static let keycodeDel: Int32 = 67
     static let keycodeAppSwitch: Int32 = 187
+    static let keycodePaste: Int32 = 279
 
     static func touchEvent(action: UInt8, pointerId: UInt8, x: Float, y: Float, offsetTime: Int32) -> Data {
         var nx = x

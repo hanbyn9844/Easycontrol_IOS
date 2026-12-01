@@ -440,15 +440,14 @@ struct RemoteControlView: View {
     private var inputTextSheet: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                Text(L("在此输入，ASCII 按键将实时同步到被控端（需先点中被控端输入框）", "Type here to send ASCII keystrokes in real time"))
+                Text(L("需先点击被控端手机的输入框使其获得焦点，再点击发送（支持中英文与表情）。密码框可使用「逐键输入」。", "Tap a text field on the remote phone first, then tap Send (supports Chinese & English)."))
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                TextField(L("输入内容…", "Enter text…"), text: $inputText)
+                TextField(L("输入要发送的文本…", "Enter text to send…"), text: $inputText, axis: .vertical)
+                    .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
 
                 HStack(spacing: 12) {
                     Button {
@@ -462,14 +461,28 @@ struct RemoteControlView: View {
                     Button {
                         let textToSend = inputText
                         inputText = ""
-                        session.sendInputText(textToSend)
+                        session.sendInputText(textToSend, forceKeyEvents: true)
                     } label: {
-                        Label(L("发送", "Send"), systemImage: "paperplane.fill")
+                        Label(L("逐键输入", "Keys"), systemImage: "keyboard")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .disabled(inputText.isEmpty)
                 }
+
+                Button {
+                    let textToSend = inputText
+                    inputText = ""
+                    session.sendPasteText(textToSend)
+                    showInputSheet = false
+                } label: {
+                    Label(L("发送文本（支持中文）", "Send Text (Chinese/Unicode)"), systemImage: "paperplane.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(inputText.isEmpty)
+
                 Spacer()
             }
             .padding()
@@ -481,5 +494,6 @@ struct RemoteControlView: View {
                 }
             }
         }
+        .presentationDetents([.medium])
     }
 }

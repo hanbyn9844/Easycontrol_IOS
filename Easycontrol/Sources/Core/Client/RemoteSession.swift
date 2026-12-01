@@ -18,6 +18,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     @Published var lightOn: Bool = true
     @Published var isMinimized: Bool = false
     @Published var toastMessage: String?
+    @Published var activeRouteLabel: String = ""
 
     var displayTitle: String {
         if device.isTempDevice && !device.startApp.isEmpty {
@@ -91,6 +92,7 @@ final class RemoteSession: ObservableObject, Identifiable {
         }
         isConnecting = false
         isConnected = true
+        activeRouteLabel = stream.activeRouteLabel
         UIApplication.shared.isIdleTimerDisabled = true
 
         if !device.isTempDevice {
@@ -376,17 +378,17 @@ final class RemoteSession: ObservableObject, Identifiable {
 
     func openFocusedAppSession() {
         showToast(L("正在识别前台应用并分离投屏…", "Detecting focused app…"))
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
+        let targetDevice = stream?.activeDevice ?? device
+        DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let pkg = try DeviceOperations(device: self.device).focusedPackage()
+                let pkg = try DeviceOperations(device: targetDevice).focusedPackage()
                 guard !pkg.isEmpty else {
                     Task { @MainActor [weak self] in
                         self?.showToast(L("未检测到前台应用", "No focused app detected"))
                     }
                     return
                 }
-                let temp = self.device.cloned(newUuid: UUID().uuidString, newName: "----")
+                let temp = targetDevice.cloned(newUuid: UUID().uuidString, newName: "----")
                 var tempMutable = temp
                 tempMutable.startApp = pkg
                 let finalTemp = tempMutable

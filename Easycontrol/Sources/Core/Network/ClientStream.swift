@@ -8,6 +8,8 @@ final class ClientStream: @unchecked Sendable {
     private static let serverName = "/data/local/tmp/easycontrol_server_ios.jar"
 
     private let device: Device
+    private(set) var activeDevice: Device
+    private(set) var activeEndpoint: ResolvedEndpoint?
     private let progress: @Sendable (String) -> Void
     private var adb: AdbClient?
     private var shellStream: AdbStream?
@@ -43,23 +45,54 @@ final class ClientStream: @unchecked Sendable {
 
     init(device: Device, progress: @escaping @Sendable (String) -> Void) {
         self.device = device
+        self.activeDevice = device
         self.progress = progress
     }
 
     var isOpCoreServer: Bool {
-        socketTransport && device.usesOpCore
+        socketTransport && activeDevice.usesOpCore
+    }
+
+    var activeRouteLabel: String {
+        guard let ep = activeEndpoint else { return "" }
+        return "\(ep.kind.label) · \(ep.host):\(ep.displayPort(usesOpCore: activeDevice.usesOpCore))"
     }
 
     func connect() throws {
-        AppLogger.log("Stream", "connect() start mode=\(device.usesOpCore ? "OpCore" : "ADB") host=\(device.address) serverPort=\(device.serverPort) adbPort=\(device.adbPort)")
         if connectCancelled { throw SocketError.closed }
-        if device.usesOpCore {
-            progress("正在直连服务端口…")
-            try checkCancelled()
-            try connectOpCore()
-        } else {
-            try connectAdbSession()
+        let candidates = try EndpointResolver.shared.candidates(for: device, forceFreshProbe: true) { [progress] msg in
+            progress(msg)
         }
+        var lastError: Error = SocketError.connectionFailed("Connection failed")
+
+        for (index, candidate) in candidates.enumerated() {
+            try checkCancelled()
+            let target = candidate.applying(to: device)
+            self.activeDevice = target
+            self.activeEndpoint = candidate
+            if index > 0 {
+                progress(L("正在切换\(candidate.kind.label)连接…", "Switching to \(candidate.kind.label)…"))
+            } else {
+                progress(L("正在连接\(candidate.kind.label)…", "Connecting via \(candidate.kind.label)…"))
+            }
+            AppLogger.log("Stream", "connect() route=\(candidate.kind.label) mode=\(target.usesOpCore ? "OpCore" : "ADB") host=\(target.address) serverPort=\(target.serverPort) adbPort=\(target.adbPort)")
+            do {
+                if target.usesOpCore {
+                    try connectOpCore(target: target)
+                } else {
+                    try connectAdbSession(target: target)
+                }
+                EndpointResolver.shared.recordSuccess(uuid: device.uuid, kind: candidate.kind)
+                return
+            } catch {
+                lastError = error
+                closeSockets()
+                adb?.close()
+                adb = nil
+            }
+        }
+        EndpointResolver.shared.invalidate(uuid: device.uuid)
+        throw lastError
     }
 
     func cancelConnect() {
@@ -75,7 +108,7 @@ final class ClientStream: @unchecked Sendable {
     }
 
     // MARK: - OpCore Direct Connection
-    private func connectOpCore() throws {
+    private func connectOpCore(target: Device) throws {
         let start = CFAbsoluteTimeGetCurrent()
         var lastError: Error = SocketError.connectionFailed("OpCore stream connection failed")
 
@@ -90,15 +123,15 @@ final class ClientStream: @unchecked Sendable {
                 self.videoSocket = video
                 self.audioSocket = audio
 
-                try main.connect(host: device.address, port: device.serverPort, timeoutMs: 7500)
+                try main.connect(host: target.address, port: target.serverPort, timeoutMs: 7500)
                 try main.write(sessionHeader(type: 0, sid: sid))
                 AppLogger.log("OpCore", "main connected sid=\(sid)")
 
-                try video.connect(host: device.address, port: device.serverPort, timeoutMs: 7500)
+                try video.connect(host: target.address, port: target.serverPort, timeoutMs: 7500)
                 try video.write(sessionHeader(type: 1, sid: sid))
                 AppLogger.log("OpCore", "video connected sid=\(sid)")
 
-                try audio.connect(host: device.address, port: device.serverPort, timeoutMs: 7500)
+                try audio.connect(host: target.address, port: target.serverPort, timeoutMs: 7500)
                 try audio.write(sessionHeader(type: 2, sid: sid))
                 AppLogger.log("OpCore", "audio connected sid=\(sid)")
 
@@ -107,7 +140,7 @@ final class ClientStream: @unchecked Sendable {
                 audio.setTcpNoDelay(true)
                 main.setSendBufferSize(64 * 1024)
 
-                try configureOpCoreSession(main: main, sid: sid)
+                try configureOpCoreSession(main: main, target: target)
                 AppLogger.log("OpCore", "configureOpCoreSession sent")
                 socketTransport = true
                 return
@@ -130,9 +163,9 @@ final class ClientStream: @unchecked Sendable {
         return data
     }
 
-    private func configureOpCoreSession(main: TcpSocket, sid: Int32) throws {
+    private func configureOpCoreSession(main: TcpSocket, target: Device) throws {
         var fps = Data([12])
-        var maxFpsBE = Int32(device.maxFps).bigEndian
+        var maxFpsBE = Int32(target.maxFps).bigEndian
         withUnsafeBytes(of: &maxFpsBE) { fps.append(contentsOf: $0) }
         try main.write(fps)
 
@@ -141,30 +174,30 @@ final class ClientStream: @unchecked Sendable {
             var be = v.bigEndian
             withUnsafeBytes(of: &be) { cfg.append(contentsOf: $0) }
         }
-        appendBE(Int32(device.maxSize))
-        appendBE(Int32(device.maxVideoBit * 1_000_000))
+        appendBE(Int32(target.maxSize))
+        appendBE(Int32(target.maxVideoBit * 1_000_000))
 
         var flags: UInt8 = 0
-        if device.isAudio { flags |= 1 }
-        if device.useH265 && Self.supportH265 { flags |= 1 << 1 }
+        if target.isAudio { flags |= 1 }
+        if target.useH265 && Self.supportH265 { flags |= 1 << 1 }
         if Self.supportOpus { flags |= 1 << 2 }
-        if device.listenClip { flags |= 1 << 3 }
-        if device.fluentMode { flags |= 1 << 4 }
-        if device.keepWakeOnRunning { flags |= 1 << 5 }
-        if device.isMicrophoneRelayEnabled { flags |= 1 << 6 }
+        if target.listenClip { flags |= 1 << 3 }
+        if target.fluentMode { flags |= 1 << 4 }
+        if target.keepWakeOnRunning { flags |= 1 << 5 }
+        if target.isMicrophoneRelayEnabled { flags |= 1 << 6 }
         cfg.append(flags)
 
-        let startAppData = Data(device.startApp.utf8)
+        let startAppData = Data(target.startApp.utf8)
         appendBE(Int32(startAppData.count))
         cfg.append(startAppData)
         try main.write(cfg)
     }
 
     // MARK: - ADB + Direct ADB Forward Port Connection
-    private func connectAdbSession() throws {
-        AppLogger.log("ADB", "Trying direct shell sockets on \(device.address):\(Device.adbForwardPort)")
+    private func connectAdbSession(target: Device) throws {
+        AppLogger.log("ADB", "Trying direct shell sockets on \(target.address):\(Device.adbForwardPort)")
         progress("正在直连服务端口…")
-        let directResult = tryShellSockets(port: Device.adbForwardPort)
+        let directResult = tryShellSockets(host: target.address, port: Device.adbForwardPort)
         AppLogger.log("ADB", "tryShellSockets result=\(directResult)")
         if directResult == .connected {
             return
@@ -172,16 +205,16 @@ final class ClientStream: @unchecked Sendable {
 
         progress("正在连接 ADB…")
         let keyPair = try AdbKeyPair.loadOrGenerate()
-        AppLogger.log("ADB", "Opening ADB TCP \(device.address):\(device.adbPort)")
-        let client = try AdbClient(host: device.address, port: device.adbPort, keyPair: keyPair, timeoutMs: 8000)
+        AppLogger.log("ADB", "Opening ADB TCP \(target.address):\(target.adbPort)")
+        let client = try AdbClient(host: target.address, port: target.adbPort, keyPair: keyPair, timeoutMs: 8000)
         self.adb = client
         try checkCancelled()
 
         try startServer(adb: client)
-        try connectStartedServer(adb: client, retryDirect: directResult == .refused)
+        try connectStartedServer(adb: client, host: target.address, retryDirect: directResult == .refused)
     }
 
-    private func tryShellSockets(port: Int) -> ShellConnection {
+    private func tryShellSockets(host: String, port: Int) -> ShellConnection {
         var acceptedMain = false
         let main = TcpSocket()
         let video = TcpSocket()
@@ -192,14 +225,14 @@ final class ClientStream: @unchecked Sendable {
 
         do {
             try checkCancelled()
-            try main.connect(host: device.address, port: port, timeoutMs: Self.shellConnectTimeoutMs)
+            try main.connect(host: host, port: port, timeoutMs: Self.shellConnectTimeoutMs)
             acceptedMain = true
 
             try checkCancelled()
-            try video.connect(host: device.address, port: port, timeoutMs: Self.shellConnectTimeoutMs)
+            try video.connect(host: host, port: port, timeoutMs: Self.shellConnectTimeoutMs)
 
             try checkCancelled()
-            try audio.connect(host: device.address, port: port, timeoutMs: Self.shellConnectTimeoutMs)
+            try audio.connect(host: host, port: port, timeoutMs: Self.shellConnectTimeoutMs)
 
             try readShellHeaders(main: main, video: video)
             main.setTcpNoDelay(true)
@@ -288,14 +321,14 @@ final class ClientStream: @unchecked Sendable {
         try shell.write(Data(cmd.utf8))
     }
 
-    private func connectStartedServer(adb: AdbClient, retryDirect: Bool) throws {
+    private func connectStartedServer(adb: AdbClient, host: String, retryDirect: Bool) throws {
         Thread.sleep(forTimeInterval: 0.05)
         progress("正在连接被控端服务…")
         var tryDirect = retryDirect
         for _ in 0..<40 {
             try checkCancelled()
             if tryDirect {
-                let res = tryShellSockets(port: Device.adbForwardPort)
+                let res = tryShellSockets(host: host, port: Device.adbForwardPort)
                 if res == .connected { return }
                 if res == .partial {
                     shellStream?.close()
@@ -324,8 +357,8 @@ final class ClientStream: @unchecked Sendable {
 
     // MARK: - Stream Read / Write
     func readDeviceBrand() -> String {
-        if device.usesOpCore {
-            return (try? DeviceOperations(device: device).readOpCoreBrand()) ?? opCoreBrand
+        if activeDevice.usesOpCore {
+            return (try? DeviceOperations(device: activeDevice).readOpCoreBrand()) ?? opCoreBrand
         }
         return (try? adb?.runAdbCmd("getprop ro.product.brand")) ?? ""
     }

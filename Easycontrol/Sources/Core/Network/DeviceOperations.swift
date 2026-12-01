@@ -90,15 +90,15 @@ final class DeviceOperations {
         self.device = device
     }
 
-    private func sendOpCoreRequest(_ payload: [String: Any], connectTimeoutMs: Int = 2500, readTimeoutMs: Int = 3000) throws -> (TcpSocket, [String: Any]) {
-        guard device.usesOpCore else {
+    private func sendOpCoreRequest(_ payload: [String: Any], target: Device, connectTimeoutMs: Int = 2500, readTimeoutMs: Int = 3000) throws -> (TcpSocket, [String: Any]) {
+        guard target.usesOpCore else {
             throw SocketError.connectionFailed("OpCore unavailable in ADB mode")
         }
         let opName = payload["op"] as? String ?? "?"
-        AppLogger.log("DevOp", "OpCore request op=\(opName) path=\(payload["path"] as? String ?? "") -> \(device.address):\(device.serverPort)")
+        AppLogger.log("DevOp", "OpCore request op=\(opName) path=\(payload["path"] as? String ?? "") -> \(target.address):\(target.serverPort)")
         let sock = TcpSocket()
         do {
-            try sock.connect(host: device.address, port: device.serverPort, timeoutMs: connectTimeoutMs)
+            try sock.connect(host: target.address, port: target.serverPort, timeoutMs: connectTimeoutMs)
             sock.setReadTimeout(ms: readTimeoutMs)
             sock.setTcpNoDelay(true)
 
@@ -136,54 +136,78 @@ final class DeviceOperations {
         return obj
     }
 
-    private func runAdbOperation<T>(_ block: (AdbClient) throws -> T) throws -> T {
+    private func runAdbOperation<T>(target: Device, _ block: (AdbClient) throws -> T) throws -> T {
         do {
-            let client = try AdbSessionPool.shared.client(host: device.address, port: device.adbPort)
+            let client = try AdbSessionPool.shared.client(host: target.address, port: target.adbPort)
             return try block(client)
         } catch {
-            AdbSessionPool.shared.invalidate(host: device.address, port: device.adbPort)
-            let fresh = try AdbSessionPool.shared.client(host: device.address, port: device.adbPort)
+            AdbSessionPool.shared.invalidate(host: target.address, port: target.adbPort)
+            let fresh = try AdbSessionPool.shared.client(host: target.address, port: target.adbPort)
             return try block(fresh)
         }
     }
 
-    private func withOpCoreOrAdb<T>(opCore: () throws -> T, adbFallback: (AdbClient) throws -> T) throws -> T {
-        if device.usesOpCore && !AdbSessionPool.shared.isOpCoreUnsupported(host: device.address, port: device.serverPort) {
+    private func withEndpoint<T>(token: TransferToken? = nil, _ work: (Device) throws -> T) throws -> T {
+        let candidates = try EndpointResolver.shared.candidates(for: device, forceFreshProbe: false)
+        var lastError: Error = SocketError.connectionFailed("No reachable endpoint")
+        for candidate in candidates {
+            if token?.isCancelled == true { throw CancellationError() }
+            let target = candidate.applying(to: device)
             do {
-                return try opCore()
-            } catch let opError {
-                AdbSessionPool.shared.markOpCoreUnsupported(host: device.address, port: device.serverPort)
-                guard device.adbPort > 0 && device.adbPort <= 65535 else {
-                    throw opError
-                }
-                AppLogger.log("DevOp", "OpCore mgmt unsupported/timed out, switching to pooled ADB:\(device.adbPort)")
-                return try runAdbOperation(adbFallback)
+                let result = try work(target)
+                EndpointResolver.shared.recordSuccess(uuid: device.uuid, kind: candidate.kind)
+                return result
+            } catch {
+                if token?.isCancelled == true { throw error }
+                lastError = error
+                EndpointResolver.shared.invalidate(uuid: device.uuid)
             }
         }
-        return try runAdbOperation(adbFallback)
+        throw lastError
+    }
+
+    private func withOpCoreOrAdb<T>(token: TransferToken? = nil, opCore: (Device) throws -> T, adbFallback: (AdbClient) throws -> T) throws -> T {
+        try withEndpoint(token: token) { target in
+            if target.usesOpCore && !AdbSessionPool.shared.isOpCoreUnsupported(host: target.address, port: target.serverPort) {
+                do {
+                    return try opCore(target)
+                } catch let opError {
+                    if token?.isCancelled == true { throw opError }
+                    AdbSessionPool.shared.markOpCoreUnsupported(host: target.address, port: target.serverPort)
+                    guard target.adbPort > 0 && target.adbPort <= 65535 else {
+                        throw opError
+                    }
+                    AppLogger.log("DevOp", "OpCore mgmt unsupported/timed out, switching to pooled ADB:\(target.adbPort)")
+                    return try runAdbOperation(target: target, adbFallback)
+                }
+            }
+            return try runAdbOperation(target: target, adbFallback)
+        }
     }
 
     func readOpCoreBrand() throws -> String {
-        if AdbSessionPool.shared.isOpCoreUnsupported(host: device.address, port: device.serverPort) {
-            return (try? runAdbOperation { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
-        }
-        do {
-            let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], connectTimeoutMs: 2000, readTimeoutMs: 2000)
-            defer { sock.close() }
-            guard (caps["version"] as? Int) == 1 else {
-                throw SocketError.readFailed("Unsupported OpCore management version")
+        try withEndpoint { target in
+            if AdbSessionPool.shared.isOpCoreUnsupported(host: target.address, port: target.serverPort) {
+                return (try? runAdbOperation(target: target) { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
             }
-            return caps["brand"] as? String ?? ""
-        } catch {
-            AdbSessionPool.shared.markOpCoreUnsupported(host: device.address, port: device.serverPort)
-            return (try? runAdbOperation { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
+            do {
+                let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], target: target, connectTimeoutMs: 2000, readTimeoutMs: 2000)
+                defer { sock.close() }
+                guard (caps["version"] as? Int) == 1 else {
+                    throw SocketError.readFailed("Unsupported OpCore management version")
+                }
+                return caps["brand"] as? String ?? ""
+            } catch {
+                AdbSessionPool.shared.markOpCoreUnsupported(host: target.address, port: target.serverPort)
+                return (try? runAdbOperation(target: target) { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
+            }
         }
     }
 
     func listLauncherPackages() throws -> [String] {
         try withOpCoreOrAdb(
-            opCore: {
-                let (sock, resp) = try sendOpCoreRequest(["op": "launcher-apps"])
+            opCore: { target in
+                let (sock, resp) = try sendOpCoreRequest(["op": "launcher-apps"], target: target)
                 defer { sock.close() }
                 return resp["packages"] as? [String] ?? []
             },
@@ -222,8 +246,8 @@ final class DeviceOperations {
 
     func listFiles(path: String) throws -> [RemoteEntry] {
         try withOpCoreOrAdb(
-            opCore: {
-                let (sock, resp) = try sendOpCoreRequest(["op": "list", "path": path])
+            opCore: { target in
+                let (sock, resp) = try sendOpCoreRequest(["op": "list", "path": path], target: target)
                 defer { sock.close() }
                 let rawEntries = resp["entries"] as? [[String: Any]] ?? []
                 return rawEntries.compactMap { item in
@@ -241,8 +265,8 @@ final class DeviceOperations {
 
     func pullFile(path: String, limit: Int64 = Int64.max) throws -> Data {
         try withOpCoreOrAdb(
-            opCore: {
-                let (sock, _) = try sendOpCoreRequest(["op": "pull", "path": path], readTimeoutMs: 30000)
+            opCore: { target in
+                let (sock, _) = try sendOpCoreRequest(["op": "pull", "path": path], target: target, readTimeoutMs: 30000)
                 defer { sock.close() }
                 var result = Data()
                 while true {
@@ -268,9 +292,10 @@ final class DeviceOperations {
         }
         let remotePath = "/sdcard/Download/Easycontrol/\(fileName)"
         try withOpCoreOrAdb(
-            opCore: {
+            token: token,
+            opCore: { target in
                 if token?.isCancelled == true { throw CancellationError() }
-                let (sock, _) = try sendOpCoreRequest(["op": "push", "path": remotePath], readTimeoutMs: 30000)
+                let (sock, _) = try sendOpCoreRequest(["op": "push", "path": remotePath], target: target, readTimeoutMs: 30000)
                 token?.attachCancel { sock.close() }
                 defer { sock.close() }
                 let chunkSize = 65536
@@ -309,8 +334,8 @@ final class DeviceOperations {
 
     func deleteFile(path: String) throws {
         try withOpCoreOrAdb(
-            opCore: {
-                let (sock, _) = try sendOpCoreRequest(["op": "delete", "path": path])
+            opCore: { target in
+                let (sock, _) = try sendOpCoreRequest(["op": "delete", "path": path], target: target)
                 sock.close()
             },
             adbFallback: { adb in
@@ -320,14 +345,16 @@ final class DeviceOperations {
     }
 
     func runFixedCommand(_ command: String) throws {
-        let (sock, _) = try sendOpCoreRequest(["op": "command", "command": command])
-        sock.close()
+        try withEndpoint { target in
+            let (sock, _) = try sendOpCoreRequest(["op": "command", "command": command], target: target)
+            sock.close()
+        }
     }
 
     func resetResolution() throws {
         try withOpCoreOrAdb(
-            opCore: {
-                let (sock, _) = try sendOpCoreRequest(["op": "reset"])
+            opCore: { target in
+                let (sock, _) = try sendOpCoreRequest(["op": "reset"], target: target)
                 sock.close()
             },
             adbFallback: { adb in
@@ -338,8 +365,8 @@ final class DeviceOperations {
 
     func focusedPackage() throws -> String {
         try withOpCoreOrAdb(
-            opCore: {
-                let (sock, resp) = try sendOpCoreRequest(["op": "focus"])
+            opCore: { target in
+                let (sock, resp) = try sendOpCoreRequest(["op": "focus"], target: target)
                 defer { sock.close() }
                 return resp["package"] as? String ?? ""
             },

@@ -33,6 +33,22 @@ struct SettingsView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
+
+                    Picker(selection: $settings.networkRoute) {
+                        ForEach(GlobalNetworkRoute.allCases, id: \.self) { route in
+                            Text(route.displayTitle).tag(route)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("默认连接网络", "Default Network"))
+                            Text(L("对路线设为「跟随全局」的设备生效", "Applies to devices using Follow Global"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .onChange(of: settings.networkRoute) { _, _ in
+                        EndpointResolver.shared.invalidateAll()
+                    }
                 }
 
                 Section(header: Text(L("网络与密钥", "Network & Keys"))) {

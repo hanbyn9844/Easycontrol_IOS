@@ -7,8 +7,10 @@ struct DeviceDetailView: View {
 
     let isNew: Bool
     @State private var device: Device
-    @State private var portText: String
-    @State private var fallbackAdbPortText: String
+    @State private var wanPortText: String
+    @State private var wanAdbPortText: String
+    @State private var lanPortText: String
+    @State private var lanAdbPortText: String
     @State private var customWText: String
     @State private var customHText: String
     @State private var showAppPicker = false
@@ -22,15 +24,19 @@ struct DeviceDetailView: View {
             self.isNew = true
             let cloned = cloneFrom.cloned(newName: "\(cloneFrom.name)\(L("（副本）", " (Copy)"))")
             _device = State(initialValue: cloned)
-            _portText = State(initialValue: String(cloned.isDirectService ? cloned.serverPort : cloned.adbPort))
-            _fallbackAdbPortText = State(initialValue: String(cloned.adbPort))
+            _wanPortText = State(initialValue: String(cloned.isDirectService ? cloned.serverPort : cloned.adbPort))
+            _wanAdbPortText = State(initialValue: String(cloned.adbPort))
+            _lanPortText = State(initialValue: String(cloned.isDirectService ? cloned.lanServerPort : cloned.lanAdbPort))
+            _lanAdbPortText = State(initialValue: String(cloned.lanAdbPort))
             _customWText = State(initialValue: String(cloned.customResolutionWidth))
             _customHText = State(initialValue: String(cloned.customResolutionHeight))
         } else if let existing {
             self.isNew = false
             _device = State(initialValue: existing)
-            _portText = State(initialValue: String(existing.isDirectService ? existing.serverPort : existing.adbPort))
-            _fallbackAdbPortText = State(initialValue: String(existing.adbPort))
+            _wanPortText = State(initialValue: String(existing.isDirectService ? existing.serverPort : existing.adbPort))
+            _wanAdbPortText = State(initialValue: String(existing.adbPort))
+            _lanPortText = State(initialValue: String(existing.isDirectService ? existing.lanServerPort : existing.lanAdbPort))
+            _lanAdbPortText = State(initialValue: String(existing.lanAdbPort))
             _customWText = State(initialValue: String(existing.customResolutionWidth))
             _customHText = State(initialValue: String(existing.customResolutionHeight))
         } else {
@@ -39,8 +45,10 @@ struct DeviceDetailView: View {
             let suffix = String((0..<6).map { _ in letters.randomElement()! })
             let fresh = Device(name: L("设备 \(suffix)", "Device \(suffix)"))
             _device = State(initialValue: fresh)
-            _portText = State(initialValue: String(Device.defaultOpCorePort))
-            _fallbackAdbPortText = State(initialValue: String(Device.defaultAdbPort))
+            _wanPortText = State(initialValue: String(Device.defaultOpCorePort))
+            _wanAdbPortText = State(initialValue: String(Device.defaultAdbPort))
+            _lanPortText = State(initialValue: String(Device.defaultOpCorePort))
+            _lanAdbPortText = State(initialValue: String(Device.defaultAdbPort))
             _customWText = State(initialValue: String(fresh.customResolutionWidth))
             _customHText = State(initialValue: String(fresh.customResolutionHeight))
         }
@@ -52,40 +60,17 @@ struct DeviceDetailView: View {
                 Section(header: Text(L("基本信息", "Basic Info"))) {
                     TextField(L("设备名称（留空自动生成）", "Device Name"), text: $device.name)
 
-                    TextField(L("地址（IPv4/IPv6/域名）", "Address (IP / Hostname)"), text: $device.address)
-                        .keyboardType(.URL)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-
                     Picker(L("连接类型", "Connection Type"), selection: $device.isDirectService) {
                         Text(L("直连", "Direct")).tag(true)
                         Text("ADB").tag(false)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: device.isDirectService) { _, isDirect in
-                        let p = isDirect ? device.serverPort : device.adbPort
-                        portText = String(p)
-                    }
-
-                    HStack {
-                        Text(device.isDirectService ? L("直连端口", "Direct Port") : L("ADB 端口", "ADB Port"))
-                        Spacer()
-                        TextField(device.isDirectService ? "35992" : "35991", text: $portText)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
-                    }
-
-                    if device.isDirectService {
-                        HStack {
-                            Text(L("ADB 辅助端口（文件/应用）", "ADB Aux Port"))
-                                .font(.subheadline)
-                            Spacer()
-                            TextField("35991", text: $fallbackAdbPortText)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 90)
-                        }
+                    .onChange(of: device.isDirectService) { oldIsDirect, newIsDirect in
+                        flushPortsToModel(isDirect: oldIsDirect)
+                        wanPortText = String(newIsDirect ? device.serverPort : device.adbPort)
+                        wanAdbPortText = String(device.adbPort)
+                        lanPortText = String(newIsDirect ? device.lanServerPort : device.lanAdbPort)
+                        lanAdbPortText = String(device.lanAdbPort)
                     }
 
                     HStack {
@@ -113,7 +98,86 @@ struct DeviceDetailView: View {
                             }
                         }
                         .buttonStyle(.bordered)
-                        .disabled(device.address.trimmingCharacters(in: .whitespaces).isEmpty || isLoadingApps)
+                        .disabled((!device.hasWan && !device.hasLan) || isLoadingApps)
+                    }
+                }
+
+                Section(
+                    header: Text(L("外网与内网配置", "WAN & LAN Configuration")),
+                    footer: Text(L("同时填写外网和内网地址时，自动模式会先快速探测内网（约 0.5 秒），可达即走内网，否则自动切外网；仅需一种方式时填写对应地址即可。", "When both are configured, Auto probes LAN (~0.5s) first and falls back to WAN."))
+                ) {
+                    Picker(L("连接路线", "Route Mode"), selection: $device.routeMode) {
+                        ForEach(DeviceRouteMode.allCases, id: \.self) { mode in
+                            Text(mode.displayTitle).tag(mode)
+                        }
+                    }
+
+                    HStack {
+                        Text(L("外网地址", "WAN Host"))
+                            .frame(width: 76, alignment: .leading)
+                        TextField(L("域名或公网 IP（选填）", "Domain / Public IP"), text: $device.address)
+                            .keyboardType(.URL)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+
+                    HStack {
+                        Text(device.isDirectService ? L("外网直连端口", "WAN Direct Port") : L("外网 ADB 端口", "WAN ADB Port"))
+                        Spacer()
+                        TextField(device.isDirectService ? "35992" : "35991", text: $wanPortText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 90)
+                    }
+
+                    if device.isDirectService {
+                        HStack {
+                            Text(L("外网 ADB 辅助端口", "WAN ADB Aux Port"))
+                                .font(.subheadline)
+                            Spacer()
+                            TextField("35991", text: $wanAdbPortText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                        }
+                    }
+
+                    HStack {
+                        Text(L("内网地址", "LAN Host"))
+                            .frame(width: 76, alignment: .leading)
+                        TextField(L("局域网 IP（选填，如 192.168.1.50）", "LAN IP (optional)"), text: $device.lanAddress)
+                            .keyboardType(.URL)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+
+                    HStack {
+                        Text(device.isDirectService ? L("内网直连端口", "LAN Direct Port") : L("内网 ADB 端口", "LAN ADB Port"))
+                        Spacer()
+                        TextField(device.isDirectService ? "35992" : "35991", text: $lanPortText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 90)
+                    }
+
+                    if device.isDirectService {
+                        HStack {
+                            Text(L("内网 ADB 辅助端口", "LAN ADB Aux Port"))
+                                .font(.subheadline)
+                            Spacer()
+                            TextField("35991", text: $lanAdbPortText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                        }
+                    }
+
+                    if device.hasWan || device.hasLan {
+                        Button {
+                            swapWanLan()
+                        } label: {
+                            Label(L("对调外网与内网配置", "Swap WAN & LAN"), systemImage: "arrow.up.arrow.down")
+                        }
                     }
                 }
 
@@ -265,46 +329,88 @@ struct DeviceDetailView: View {
         }
     }
 
-    private func saveDevice() {
-        let addr = device.address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !addr.isEmpty else {
-            alertMessage = L("地址不能为空", "Address cannot be empty")
-            return
+    private func flushPortsToModel(isDirect: Bool) {
+        if isDirect {
+            if let p = Int(wanPortText), p >= 1, p <= 65535 { device.serverPort = p }
+            if let ap = Int(wanAdbPortText), ap >= 1, ap <= 65535 { device.adbPort = ap }
+            if let lp = Int(lanPortText), lp >= 1, lp <= 65535 { device.lanServerPort = lp }
+            if let lap = Int(lanAdbPortText), lap >= 1, lap <= 65535 { device.lanAdbPort = lap }
+        } else {
+            if let p = Int(wanPortText), p >= 1, p <= 65535 { device.adbPort = p }
+            if let lp = Int(lanPortText), lp >= 1, lp <= 65535 { device.lanAdbPort = lp }
         }
-        guard let port = Int(portText), port >= 1, port <= 65535 else {
-            alertMessage = L("请输入 1 到 65535 的端口", "Enter a valid port (1-65535)")
-            return
+    }
+
+    private func swapWanLan() {
+        flushPortsToModel(isDirect: device.isDirectService)
+        let oldAddr = device.address
+        let oldSP = device.serverPort
+        let oldAP = device.adbPort
+        device.address = device.lanAddress
+        device.serverPort = device.lanServerPort
+        device.adbPort = device.lanAdbPort
+        device.lanAddress = oldAddr
+        device.lanServerPort = oldSP
+        device.lanAdbPort = oldAP
+
+        wanPortText = String(device.isDirectService ? device.serverPort : device.adbPort)
+        wanAdbPortText = String(device.adbPort)
+        lanPortText = String(device.isDirectService ? device.lanServerPort : device.lanAdbPort)
+        lanAdbPortText = String(device.lanAdbPort)
+    }
+
+    private func applyValidatedInputs(into target: inout Device) throws {
+        let wanAddr = target.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lanAddr = target.lanAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanAddr.isEmpty || !lanAddr.isEmpty else {
+            throw ValidationError(L("外网地址和内网地址不能同时为空", "Enter at least a WAN or LAN address"))
         }
-        device.address = addr
-        if device.isDirectService {
-            device.serverPort = port
-            if let adbP = Int(fallbackAdbPortText), adbP >= 1, adbP <= 65535 {
-                device.adbPort = adbP
+        guard let wanPort = Int(wanPortText), wanPort >= 1, wanPort <= 65535,
+              let lanPort = Int(lanPortText), lanPort >= 1, lanPort <= 65535 else {
+            throw ValidationError(L("请输入 1 到 65535 的端口", "Enter a valid port (1-65535)"))
+        }
+        target.address = wanAddr
+        target.lanAddress = lanAddr
+        if target.isDirectService {
+            target.serverPort = wanPort
+            target.lanServerPort = lanPort
+            if let wanAdb = Int(wanAdbPortText), wanAdb >= 1, wanAdb <= 65535 {
+                target.adbPort = wanAdb
+            }
+            if let lanAdb = Int(lanAdbPortText), lanAdb >= 1, lanAdb <= 65535 {
+                target.lanAdbPort = lanAdb
             }
         } else {
-            device.adbPort = port
+            target.adbPort = wanPort
+            target.lanAdbPort = lanPort
+        }
+    }
+
+    private func saveDevice() {
+        do {
+            try applyValidatedInputs(into: &device)
+        } catch {
+            alertMessage = error.localizedDescription
+            return
         }
         if device.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            device.name = addr
+            device.name = device.hasWan ? device.address : device.lanAddress
         }
         if let w = Int(customWText), w > 100 { device.customResolutionWidth = w }
         if let h = Int(customHText), h > 100 { device.customResolutionHeight = h }
 
+        EndpointResolver.shared.invalidate(uuid: device.uuid)
         store.upsert(device)
         dismiss()
     }
 
     private func lookupLauncherApps() {
-        guard let port = Int(portText), port >= 1, port <= 65535 else { return }
         var target = device
-        target.address = device.address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if target.isDirectService {
-            target.serverPort = port
-            if let adbP = Int(fallbackAdbPortText), adbP >= 1, adbP <= 65535 {
-                target.adbPort = adbP
-            }
-        } else {
-            target.adbPort = port
+        do {
+            try applyValidatedInputs(into: &target)
+        } catch {
+            alertMessage = error.localizedDescription
+            return
         }
 
         isLoadingApps = true
@@ -329,6 +435,12 @@ struct DeviceDetailView: View {
             }
         }
     }
+}
+
+private struct ValidationError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
 }
 
 private struct AlertItem: Identifiable {

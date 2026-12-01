@@ -233,6 +233,32 @@ struct MainView: View {
                 .font(.system(size: 26, weight: .bold))
                 .foregroundColor(AppTheme.onBackground)
             Spacer()
+            Menu {
+                ForEach(GlobalNetworkRoute.allCases, id: \.self) { route in
+                    Button {
+                        settings.networkRoute = route
+                        EndpointResolver.shared.invalidateAll()
+                    } label: {
+                        if settings.networkRoute == route {
+                            Label(route.displayTitle, systemImage: "checkmark")
+                        } else {
+                            Label(route.displayTitle, systemImage: route.systemImage)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: settings.networkRoute.systemImage)
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(settings.networkRoute.shortTitle)
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundColor(AppTheme.onBackground)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(AppTheme.cardBackground)
+                .cornerRadius(14)
+            }
             Button {
                 showSettings = true
             } label: {
@@ -340,10 +366,11 @@ struct MainView: View {
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
                     Text("·")
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
-                    Text("\(device.address):\(String(device.usesOpCore ? device.serverPort : device.adbPort))")
+                    Text(device.cardEndpointSummary(global: settings.networkRoute))
                         .font(.caption.monospacedDigit())
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
                         .lineLimit(1)
+                        .truncationMode(.middle)
 
                     if device.isCameraRelayEnabled {
                         Image(systemName: "video.fill")

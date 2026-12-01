@@ -266,7 +266,13 @@ struct RemoteControlView: View {
                 .font(.headline)
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .padding(.bottom, 2)
+
+            if !session.activeRouteLabel.isEmpty {
+                Text(session.activeRouteLabel)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundColor(.white.opacity(0.68))
+                    .lineLimit(1)
+            }
 
             if sessionManager.sessions.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {

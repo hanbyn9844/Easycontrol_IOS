@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.22 (2026-12-02)
+- **设备卡片地址清晰排版（上下双排）**：
+  - 将「直连 / ADB」标签与摄像头/麦克风小图标上移到设备名称行，腾出整行宽度展示完整地址与端口；
+  - 同时配置了内网与外网且处于「自动」模式时，自动以绿色 `[内]` 与蓝色 `[外]` 上下两排完整显示两条地址及端口，彻底解决单行拼接被中间截断的问题；切换「仅内网 / 仅外网」时自动收敛为单行显示。
+- 包含 `v1.0.21` 的 `AudioDecoder` Release 模式下 ARC 悬空指针闪崩修复。
+
 ## v1.0.21 (2026-12-02)
 - **定位并修复小米设备闪崩（`EXC_BAD_ACCESS`）根本原因**：
   - 修复 `AudioDecoder.decodeAAC` 在 Release（`-O`）编译优化下，`InputBox` 通过 `Unmanaged.passUnretained` 传入 `AudioConverterFillComplexBuffer` 后被 ARC 提前释放并回收原始缓冲区、导致首个音频帧解码时直接访问悬空指针闪退的致命问题，改为 `Unmanaged.passRetained` + `defer { release() }` 严格锁定生命周期。

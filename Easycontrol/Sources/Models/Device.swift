@@ -95,25 +95,30 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
         }
     }
 
-    func cardEndpointSummary(global: GlobalNetworkRoute) -> String {
+    func cardEndpointLines(global: GlobalNetworkRoute) -> [(tag: String?, address: String)] {
         let strategy = resolvedRouteStrategy(global: global)
         let lanPort = usesOpCore ? lanServerPort : lanAdbPort
         let wanPort = usesOpCore ? serverPort : adbPort
+        let lanTag = L("内", "LAN")
+        let wanTag = L("外", "WAN")
         if hasDualNetwork {
             switch strategy {
             case .lan:
-                return "\(L("内网", "LAN")) \(trimmedLanAddress):\(lanPort)"
+                return [(lanTag, "\(trimmedLanAddress):\(lanPort)")]
             case .wan:
-                return "\(L("外网", "WAN")) \(trimmedWanAddress):\(wanPort)"
+                return [(wanTag, "\(trimmedWanAddress):\(wanPort)")]
             case .auto:
-                return "\(L("内", "LAN")) \(trimmedLanAddress) · \(L("外", "WAN")) \(trimmedWanAddress)"
+                return [
+                    (lanTag, "\(trimmedLanAddress):\(lanPort)"),
+                    (wanTag, "\(trimmedWanAddress):\(wanPort)")
+                ]
             }
         } else if hasLan {
-            return "\(L("内网", "LAN")) \(trimmedLanAddress):\(lanPort)"
+            return [(lanTag, "\(trimmedLanAddress):\(lanPort)")]
         } else if hasWan {
-            return "\(trimmedWanAddress):\(wanPort)"
+            return [(nil, "\(trimmedWanAddress):\(wanPort)")]
         }
-        return L("未配置地址", "No address")
+        return [(nil, L("未配置地址", "No address"))]
     }
 
     func applyingEndpoint(host: String, serverPort: Int, adbPort: Int, forcedMode: DeviceRouteMode) -> Device {

@@ -526,6 +526,14 @@ struct MainView: View {
                         .foregroundColor(AppTheme.onCardBackground)
                         .lineLimit(1)
 
+                    Text(device.usesOpCore ? L("直连", "Direct") : "ADB")
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(AppTheme.onCardBackgroundSecond)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(AppTheme.onCardBackgroundSecond.opacity(0.14))
+                        .cornerRadius(5)
+
                     if let brandLabel = AppTheme.brandDisplayLabel(for: device.cachedBrand) {
                         Text(brandLabel)
                             .font(.caption2.weight(.medium))
@@ -546,19 +554,6 @@ struct MainView: View {
                             .cornerRadius(6)
                             .lineLimit(1)
                     }
-                }
-
-                HStack(spacing: 6) {
-                    Text(device.usesOpCore ? L("直连", "Direct") : "ADB")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(AppTheme.onCardBackgroundSecond)
-                    Text("·")
-                        .foregroundColor(AppTheme.onCardBackgroundSecond)
-                    Text(device.cardEndpointSummary(global: settings.networkRoute))
-                        .font(.caption.monospacedDigit())
-                        .foregroundColor(AppTheme.onCardBackgroundSecond)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
 
                     if device.isCameraRelayEnabled {
                         Image(systemName: "video.fill")
@@ -569,6 +564,29 @@ struct MainView: View {
                         Image(systemName: "mic.fill")
                             .font(.caption2)
                             .foregroundColor(colors.fg)
+                    }
+                }
+
+                let lines = device.cardEndpointLines(global: settings.networkRoute)
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, item in
+                        HStack(spacing: 5) {
+                            if let tag = item.tag {
+                                let isLan = (tag == L("内", "LAN"))
+                                Text(tag)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(isLan ? .green : .blue)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background((isLan ? Color.green : Color.blue).opacity(0.15))
+                                    .cornerRadius(4)
+                            }
+                            Text(item.address)
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(AppTheme.onCardBackgroundSecond)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
                 }
             }

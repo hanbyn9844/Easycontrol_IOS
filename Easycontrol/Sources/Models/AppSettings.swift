@@ -65,6 +65,11 @@ final class AppSettings: ObservableObject {
         return GlobalNetworkRoute(rawValue: raw) ?? .auto
     }
 
+    nonisolated static var currentLanguage: AppLanguage {
+        let raw = UserDefaults.standard.string(forKey: "appLanguage") ?? AppLanguage.zh.rawValue
+        return AppLanguage(rawValue: raw) ?? .zh
+    }
+
     private init() {
         self.autoRotate = UserDefaults.standard.object(forKey: "autoRotate") as? Bool ?? true
         let savedLang = UserDefaults.standard.string(forKey: "appLanguage") ?? "zh"

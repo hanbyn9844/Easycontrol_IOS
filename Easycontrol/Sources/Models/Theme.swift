@@ -70,7 +70,6 @@ extension Color {
     }
 }
 
-@MainActor
 func L(_ zh: String, _ en: String) -> String {
-    AppSettings.shared.language == .zh ? zh : en
+    AppSettings.currentLanguage == .zh ? zh : en
 }

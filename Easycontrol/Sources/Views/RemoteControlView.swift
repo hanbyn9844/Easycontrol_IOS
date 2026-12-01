@@ -85,10 +85,10 @@ struct RemoteControlView: View {
                         Text(toast)
                             .font(.caption.weight(.medium))
                             .foregroundColor(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color.black.opacity(0.78))
-                            .cornerRadius(16)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .glassEffect(.regular, in: .capsule)
+                            .environment(\.colorScheme, .dark)
                             .padding(.top, 52)
                         Spacer()
                     }
@@ -138,26 +138,34 @@ struct RemoteControlView: View {
 
     private var navBar: some View {
         HStack {
-            Button { session.sendBack() } label: {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if session.device.startApp.isEmpty {
-                Button { session.sendHome() } label: {
-                    Image(systemName: "circle")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GlassEffectContainer(spacing: 0) {
+                HStack(spacing: 0) {
+                    Button { session.sendBack() } label: {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.9))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    if session.device.startApp.isEmpty {
+                        Button { session.sendHome() } label: {
+                            Image(systemName: "circle")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.9))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        Button { session.sendSwitch() } label: {
+                            Image(systemName: "square")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.9))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
                 }
-                Button { session.sendSwitch() } label: {
-                    Image(systemName: "square")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                .frame(height: 36)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .environment(\.colorScheme, .dark)
             }
+            .padding(.horizontal, 28)
         }
         .frame(height: 44)
         .background(Color.black.opacity(0.92))
@@ -165,38 +173,33 @@ struct RemoteControlView: View {
 
     private func moreFloatingButton(in size: CGSize) -> some View {
         let isDockedPill = (moreEdge != 0) && !isDraggingMore && !showMoreMenu
-        let width: CGFloat = isDockedPill ? 12 : 44
-        let height: CGFloat = isDockedPill ? 54 : 44
-        let corner: CGFloat = isDockedPill ? 6 : 22
-        let bgOpacity: Double = isDockedPill ? 0.45 : (isDraggingMore ? 0.94 : 0.85)
+        let width: CGFloat = isDockedPill ? 12 : 46
+        let height: CGFloat = isDockedPill ? 54 : 46
 
         let rawX = morePos.x + moreOffset.width
         let rawY = morePos.y + moreOffset.height
-        let minX: CGFloat = isDockedPill ? 6 : 22
-        let maxX: CGFloat = isDockedPill ? max(6, size.width - 6) : max(22, size.width - 22)
+        let minX: CGFloat = isDockedPill ? 6 : 23
+        let maxX: CGFloat = isDockedPill ? max(6, size.width - 6) : max(23, size.width - 23)
         let curX = min(max(minX, rawX), maxX)
         let curY = min(max(60, rawY), max(60, size.height - 80))
 
+        let floatingGlass: Glass = isDockedPill ? .clear.interactive() : .regular.interactive()
         return ZStack {
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(Color(hex: 0x2E2E2E).opacity(bgOpacity))
-                .overlay(
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .stroke(Color.white.opacity(isDockedPill ? 0.25 : 0.28), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(isDockedPill ? 0.2 : 0.35), radius: isDraggingMore ? 10 : 6, y: 2)
-
             if isDockedPill {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color.white.opacity(0.75))
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Color.white.opacity(0.85))
                     .frame(width: 3, height: 22)
             } else {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundColor(.white)
             }
         }
         .frame(width: width, height: height)
+        .glassEffect(floatingGlass, in: .capsule)
+        .environment(\.colorScheme, .dark)
+        .opacity(isDockedPill ? 0.85 : 1.0)
+        .shadow(color: .black.opacity(isDockedPill ? 0.18 : 0.35), radius: isDraggingMore ? 12 : 7, y: 2)
         .scaleEffect(isDraggingMore ? 1.08 : 1.0)
         .contentShape(Rectangle().inset(by: -12))
         .position(x: curX, y: curY)
@@ -270,78 +273,92 @@ struct RemoteControlView: View {
             if !session.activeRouteLabel.isEmpty {
                 Text(session.activeRouteLabel)
                     .font(.caption2.monospacedDigit())
-                    .foregroundColor(.white.opacity(0.68))
+                    .foregroundColor(.white.opacity(0.72))
                     .lineLimit(1)
             }
 
             if sessionManager.sessions.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(sessionManager.sessions) { item in
-                            let isCurrent = item.id == session.id
-                            Button {
-                                showMoreMenu = false
-                                sessionManager.restoreSession(uuid: item.id)
-                            } label: {
-                                Text(item.displayTitle)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundColor(isCurrent ? .black : .white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(isCurrent ? Color.white : Color.white.opacity(0.14))
-                                    .cornerRadius(12)
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(sessionManager.sessions) { item in
+                                let isCurrent = item.id == session.id
+                                let pillGlass: Glass = isCurrent
+                                    ? .regular.tint(.white.opacity(0.28)).interactive()
+                                    : .regular.interactive()
+                                Button {
+                                    showMoreMenu = false
+                                    sessionManager.restoreSession(uuid: item.id)
+                                } label: {
+                                    Text(item.displayTitle)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .glassEffect(pillGlass, in: .capsule)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                if session.device.startApp.isEmpty {
-                    menuTile(icon: "rectangle.on.rectangle", title: L("分离投屏", "App Cast")) {
-                        showMoreMenu = false
-                        session.openFocusedAppSession()
+            GlassEffectContainer(spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    if session.device.startApp.isEmpty {
+                        menuTile(icon: "rectangle.on.rectangle", title: L("分离投屏", "App Cast")) {
+                            showMoreMenu = false
+                            session.openFocusedAppSession()
+                        }
                     }
-                }
-                menuTile(icon: "pip.enter", title: L("最小化", "Minimize")) {
-                    showMoreMenu = false
-                    SessionManager.shared.minimizeActiveSession()
-                }
-                menuTile(icon: "rotate.right", title: L("旋转屏幕", "Rotate")) {
-                    session.sendRotate()
-                    showMoreMenu = false
-                }
-                menuTile(icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled", title: L("导航栏", "Nav Bar")) {
-                    session.showNavBar.toggle()
-                    showMoreMenu = false
-                }
-                menuTile(icon: "power", title: L("电源按键", "Power")) {
-                    session.sendPowerToggle()
-                    showMoreMenu = false
-                }
-                menuTile(icon: session.lightOn ? "lightbulb.slash" : "lightbulb", title: L("背光开关", "Backlight")) {
-                    session.toggleLight()
-                    showMoreMenu = false
-                }
-                menuTile(icon: "keyboard", title: L("输入文本", "Input Text")) {
-                    showMoreMenu = false
-                    showInputSheet = true
-                }
-                menuTile(icon: "xmark.circle", title: L("断开连接", "Disconnect"), tint: AppTheme.alert) {
-                    showMoreMenu = false
-                    session.close(userInitiated: true)
+                    menuTile(icon: "pip.enter", title: L("最小化", "Minimize")) {
+                        showMoreMenu = false
+                        SessionManager.shared.minimizeActiveSession()
+                    }
+                    menuTile(icon: "rotate.right", title: L("旋转屏幕", "Rotate")) {
+                        session.sendRotate()
+                        showMoreMenu = false
+                    }
+                    menuTile(icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled", title: L("导航栏", "Nav Bar")) {
+                        session.showNavBar.toggle()
+                        showMoreMenu = false
+                    }
+                    menuTile(icon: "power", title: L("电源按键", "Power")) {
+                        session.sendPowerToggle()
+                        showMoreMenu = false
+                    }
+                    menuTile(icon: session.lightOn ? "lightbulb.slash" : "lightbulb", title: L("背光开关", "Backlight")) {
+                        session.toggleLight()
+                        showMoreMenu = false
+                    }
+                    menuTile(icon: "keyboard", title: L("输入文本", "Input Text")) {
+                        showMoreMenu = false
+                        showInputSheet = true
+                    }
+                    menuTile(icon: "xmark.circle", title: L("断开连接", "Disconnect"), tint: .white, glassTint: AppTheme.alert) {
+                        showMoreMenu = false
+                        session.close(userInitiated: true)
+                    }
                 }
             }
         }
         .padding(20)
-        .background(Color(hex: 0x1F1F23).opacity(0.95))
-        .cornerRadius(20)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
         .padding(.horizontal, 28)
     }
 
-    private func menuTile(icon: String, title: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func menuTile(
+        icon: String,
+        title: String,
+        tint: Color = .white,
+        glassTint: Color? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        let tileGlass: Glass = glassTint.map { .regular.tint($0).interactive() } ?? .regular.interactive()
+        return Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .semibold))
@@ -354,9 +371,9 @@ struct RemoteControlView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(Color.white.opacity(0.08))
-            .cornerRadius(12)
+            .glassEffect(tileGlass, in: .rect(cornerRadius: 14))
         }
+        .buttonStyle(.plain)
     }
 
     private var connectingOverlay: some View {
@@ -371,15 +388,11 @@ struct RemoteControlView: View {
                 session.cancelConnect()
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundColor(.white.opacity(0.85))
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .background(Color.white.opacity(0.15))
-            .cornerRadius(10)
+            .buttonStyle(.glass)
         }
         .padding(28)
-        .background(Color(hex: 0x1E1E22).opacity(0.92))
-        .cornerRadius(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .environment(\.colorScheme, .dark)
     }
 
     private func errorOverlay(_ err: String) -> some View {
@@ -398,20 +411,12 @@ struct RemoteControlView: View {
                 Button(L("关闭", "Close")) {
                     session.close(userInitiated: true)
                 }
-                .foregroundColor(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
-                .background(Color.white.opacity(0.15))
-                .cornerRadius(10)
+                .buttonStyle(.glass)
 
                 Button(L("重试", "Retry")) {
                     session.start()
                 }
-                .foregroundColor(.black)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
-                .background(Color.white)
-                .cornerRadius(10)
+                .buttonStyle(.glassProminent)
             }
 
             HStack(spacing: 12) {
@@ -420,26 +425,18 @@ struct RemoteControlView: View {
                     copiedLogTip = true
                 }
                 .font(.caption.weight(.medium))
-                .foregroundColor(.white.opacity(0.85))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.12))
-                .cornerRadius(8)
+                .buttonStyle(.glass)
 
                 Button(L("查看日志", "View Log")) {
                     showLogSheet = true
                 }
                 .font(.caption.weight(.medium))
-                .foregroundColor(.white.opacity(0.85))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.12))
-                .cornerRadius(8)
+                .buttonStyle(.glass)
             }
         }
         .padding(24)
-        .background(Color(hex: 0x1E1E22).opacity(0.95))
-        .cornerRadius(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .environment(\.colorScheme, .dark)
         .padding(.horizontal, 32)
     }
 
@@ -462,7 +459,7 @@ struct RemoteControlView: View {
                         Label(L("退格", "Backspace"), systemImage: "delete.left")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
 
                     Button {
                         let textToSend = inputText
@@ -472,7 +469,7 @@ struct RemoteControlView: View {
                         Label(L("逐键输入", "Keys"), systemImage: "keyboard")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     .disabled(inputText.isEmpty)
                 }
 
@@ -486,7 +483,7 @@ struct RemoteControlView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .disabled(inputText.isEmpty)
 
                 Spacer()

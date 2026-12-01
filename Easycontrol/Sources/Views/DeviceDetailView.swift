@@ -97,7 +97,7 @@ struct DeviceDetailView: View {
                                 Text(L("查找", "Find"))
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                         .disabled((!device.hasWan && !device.hasLan) || isLoadingApps)
                     }
                 }

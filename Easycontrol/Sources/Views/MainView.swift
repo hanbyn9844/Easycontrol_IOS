@@ -24,7 +24,16 @@ struct MainView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                AppTheme.background.ignoresSafeArea()
+                ZStack {
+                    AppTheme.background
+                    RadialGradient(
+                        colors: [Color.accentColor.opacity(0.10), Color.clear],
+                        center: .topTrailing,
+                        startRadius: 20,
+                        endRadius: 360
+                    )
+                }
+                .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     headerBar
@@ -72,12 +81,12 @@ struct MainView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(AppTheme.onButton)
+                        .foregroundColor(AppTheme.onBackground)
                         .frame(width: 60, height: 60)
-                        .background(AppTheme.button)
-                        .clipShape(Circle())
-                        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
                 }
+                .buttonStyle(.plain)
                 .padding(.bottom, 32)
 
                 // Android-style Long-Press Device Action Dialog positioned at press point
@@ -108,7 +117,7 @@ struct MainView: View {
                 }
 
                 if let fileName = uploadingName {
-                    Color.black.opacity(0.35).ignoresSafeArea()
+                    Color.black.opacity(0.32).ignoresSafeArea()
                     VStack(spacing: 12) {
                         Text(L("正在发送文件", "Sending File"))
                             .font(.headline)
@@ -129,19 +138,18 @@ struct MainView: View {
                         }
                         .font(.subheadline.weight(.medium))
                         .foregroundColor(AppTheme.alert)
+                        .buttonStyle(.glass)
                         .padding(.top, 4)
                     }
                     .padding(22)
-                    .frame(width: 260)
-                    .background(AppTheme.cardBackground)
-                    .cornerRadius(16)
-                    .shadow(color: .black.opacity(0.2), radius: 14)
+                    .frame(width: 268)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                    .shadow(color: .black.opacity(0.18), radius: 16)
                 } else if isOperating {
-                    Color.black.opacity(0.3).ignoresSafeArea()
+                    Color.black.opacity(0.28).ignoresSafeArea()
                     ProgressView()
-                        .padding(24)
-                        .background(AppTheme.cardBackground)
-                        .cornerRadius(14)
+                        .padding(26)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 }
             }
             .animation(.spring(response: 0.24, dampingFraction: 0.84), value: actionMenuDevice?.uuid)
@@ -233,39 +241,44 @@ struct MainView: View {
                 .font(.system(size: 26, weight: .bold))
                 .foregroundColor(AppTheme.onBackground)
             Spacer()
-            Menu {
-                ForEach(GlobalNetworkRoute.allCases, id: \.self) { route in
-                    Button {
-                        settings.networkRoute = route
-                        EndpointResolver.shared.invalidateAll()
-                    } label: {
-                        if settings.networkRoute == route {
-                            Label(route.displayTitle, systemImage: "checkmark")
-                        } else {
-                            Label(route.displayTitle, systemImage: route.systemImage)
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Menu {
+                        ForEach(GlobalNetworkRoute.allCases, id: \.self) { route in
+                            Button {
+                                settings.networkRoute = route
+                                EndpointResolver.shared.invalidateAll()
+                            } label: {
+                                if settings.networkRoute == route {
+                                    Label(route.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Label(route.displayTitle, systemImage: route.systemImage)
+                                }
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: settings.networkRoute.systemImage)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(settings.networkRoute.shortTitle)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundColor(AppTheme.onBackground)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular.interactive(), in: .capsule)
                     }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(AppTheme.onBackground)
+                            .frame(width: 38, height: 38)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }
+                    .buttonStyle(.plain)
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: settings.networkRoute.systemImage)
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(settings.networkRoute.shortTitle)
-                        .font(.caption.weight(.semibold))
-                }
-                .foregroundColor(AppTheme.onBackground)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(AppTheme.cardBackground)
-                .cornerRadius(14)
-            }
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(AppTheme.onBackground)
-                    .frame(width: 44, height: 44)
             }
         }
         .padding(.horizontal, 20)
@@ -275,29 +288,30 @@ struct MainView: View {
 
     private var minimizedBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(sessionManager.minimizedSessions) { session in
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 8, height: 8)
-                        Text(session.displayTitle)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundColor(.white)
-                        Button {
-                            session.close(userInitiated: true)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.bold())
-                                .foregroundColor(.white.opacity(0.7))
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    ForEach(sessionManager.minimizedSessions) { session in
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 8, height: 8)
+                            Text(session.displayTitle)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(AppTheme.onBackground)
+                            Button {
+                                session.close(userInitiated: true)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption.bold())
+                                    .foregroundColor(AppTheme.onBackgroundSecond)
+                            }
                         }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(AppTheme.button)
-                    .cornerRadius(20)
-                    .onTapGesture {
-                        sessionManager.restoreSession(uuid: session.id)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .onTapGesture {
+                            sessionManager.restoreSession(uuid: session.id)
+                        }
                     }
                 }
             }
@@ -398,9 +412,8 @@ struct MainView: View {
             .buttonStyle(.plain)
         }
         .padding(14)
-        .background(AppTheme.cardBackground)
-        .cornerRadius(16)
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
         .overlay(
             CardTouchOverlay(
                 trailingPassthroughWidth: 54,
@@ -424,59 +437,61 @@ struct MainView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .center)
 
-            VStack(spacing: 14) {
-                HStack(spacing: 14) {
-                    androidActionButton(title: L("克隆", "Clone"), icon: "doc.on.doc") {
-                        actionMenuDevice = nil
-                        cloningDevice = device
+            GlassEffectContainer(spacing: 14) {
+                VStack(spacing: 14) {
+                    HStack(spacing: 14) {
+                        androidActionButton(title: L("克隆", "Clone"), icon: "doc.on.doc") {
+                            actionMenuDevice = nil
+                            cloningDevice = device
+                        }
+                        androidActionButton(title: L("浏览", "Browse"), icon: "folder") {
+                            actionMenuDevice = nil
+                            browsingDevice = device
+                        }
                     }
-                    androidActionButton(title: L("浏览", "Browse"), icon: "folder") {
-                        actionMenuDevice = nil
-                        browsingDevice = device
+                    HStack(spacing: 14) {
+                        androidActionButton(title: L("发送", "Send"), icon: "paperplane") {
+                            actionMenuDevice = nil
+                            pushTargetDevice = device
+                        }
+                        androidActionButton(title: L("恢复", "Reset"), icon: "arrow.clockwise") {
+                            actionMenuDevice = nil
+                            resetResolution(device)
+                        }
                     }
-                }
-                HStack(spacing: 14) {
-                    androidActionButton(title: L("发送", "Send"), icon: "paperplane") {
-                        actionMenuDevice = nil
-                        pushTargetDevice = device
-                    }
-                    androidActionButton(title: L("恢复", "Reset"), icon: "arrow.clockwise") {
-                        actionMenuDevice = nil
-                        resetResolution(device)
-                    }
-                }
-                HStack(spacing: 14) {
-                    androidActionButton(title: L("修改", "Edit"), icon: "pencil") {
-                        actionMenuDevice = nil
-                        editingDevice = device
-                    }
-                    androidActionButton(
-                        title: L("删除", "Delete"),
-                        icon: "trash",
-                        bg: AppTheme.alert,
-                        fg: AppTheme.onAlert
-                    ) {
-                        actionMenuDevice = nil
-                        store.delete(device)
+                    HStack(spacing: 14) {
+                        androidActionButton(title: L("修改", "Edit"), icon: "pencil") {
+                            actionMenuDevice = nil
+                            editingDevice = device
+                        }
+                        androidActionButton(
+                            title: L("删除", "Delete"),
+                            icon: "trash",
+                            tint: AppTheme.alert,
+                            fg: .white
+                        ) {
+                            actionMenuDevice = nil
+                            store.delete(device)
+                        }
                     }
                 }
             }
         }
         .padding(22)
         .frame(width: width)
-        .background(AppTheme.cardBackground)
-        .cornerRadius(20)
-        .shadow(color: .black.opacity(0.24), radius: 24, y: 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .shadow(color: .black.opacity(0.22), radius: 24, y: 8)
     }
 
     private func androidActionButton(
         title: String,
         icon: String,
-        bg: Color = AppTheme.button,
-        fg: Color = AppTheme.onButton,
+        tint: Color? = nil,
+        fg: Color = AppTheme.onCardBackground,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let glassStyle: Glass = tint.map { .regular.tint($0).interactive() } ?? .regular.interactive()
+        return Button(action: action) {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
@@ -486,9 +501,9 @@ struct MainView: View {
             .foregroundColor(fg)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(bg)
-            .cornerRadius(13)
+            .glassEffect(glassStyle, in: .rect(cornerRadius: 14))
         }
+        .buttonStyle(.plain)
     }
 
     private func resetResolution(_ device: Device) {

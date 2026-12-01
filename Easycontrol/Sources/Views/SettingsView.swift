@@ -287,9 +287,11 @@ struct DiagnosticLogView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Toggle(L("开启连接日志记录", "Enable Connection Logging"), isOn: $settings.enableLogging)
-                    .padding(.horizontal)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color(.secondarySystemBackground))
+                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
 
                 ScrollView {
                     if logger.entries.isEmpty && !settings.enableLogging {

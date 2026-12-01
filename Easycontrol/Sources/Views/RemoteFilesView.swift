@@ -50,9 +50,11 @@ struct RemoteFilesView: View {
                         ProgressView(value: uploadProgress)
                             .progressViewStyle(.linear)
                     }
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-                    .background(Color(.secondarySystemBackground))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
                 }
 
                 if isLoading && entries.isEmpty {
@@ -187,10 +189,12 @@ struct RemoteFilesView: View {
                     .font(.caption.monospaced())
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
-        .background(Color(.secondarySystemBackground))
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 
     private var batchActionBar: some View {
@@ -201,15 +205,17 @@ struct RemoteFilesView: View {
             Button(L("保存", "Save")) {
                 batchDownload()
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
             Button(L("删除", "Delete"), role: .destructive) {
                 batchDelete()
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
         }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
-        .background(Color(.tertiarySystemBackground))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
     }
 
     private func toggleSelection(_ name: String) {

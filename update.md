@@ -1,5 +1,13 @@
 # 更新记录 (Changelog)
 
+## v1.0.33 (2026-12-02)
+- **修复窗口最小化无响应问题**：
+  - 修复 [SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift) 修改子会话 `isWindowed / isMinimized` 状态时未触发 `objectWillChange.send()` 导致顶部最小化胶囊栏与悬浮窗列表不刷新的 Bug，并将拖动手势限制在标题抓手区避免拦截右上角按钮点击。
+- **窗口栏 iOS 化与双下角弧形缩放美化**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)）：
+  - 顶部新增 iOS 风格白色拖动小横条（Grabber）；
+  - 紧凑化右上角 `— / □ / ×` 按钮组并换用经典方框（`square`）最大化图标，大幅释放左侧设备名空间，缩到最窄也能清晰显示设备名称；
+  - 去掉右下角箭头图标，改为左下角 + 右下角双侧贴合圆角的高亮弯弧缩放条（`CurvedCornerGrip`），左右下角均可顺滑跟手调整窗口大小。
+
 ## v1.0.32 (2026-12-02)
 - **新增 VMOS 风格「应用内多窗口 / 自由缩放小窗」模式**：
   - 新增 [FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift) 与 [SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift) 窗口化调度，支持多台设备或分离应用同屏多窗悬浮运行；

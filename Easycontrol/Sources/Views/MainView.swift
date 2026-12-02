@@ -395,7 +395,8 @@ struct MainView: View {
         let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
         let totalSwipeX = min(10, max(-155, restX + activeDeltaX))
         let visibleActionWidth = max(0, -totalSwipeX - 8)
-        let isDeepPull = totalSwipeX < -105
+        let deepThreshold: CGFloat = -100
+        let isDeepPull = totalSwipeX < deepThreshold
 
         return ZStack(alignment: .trailing) {
             if visibleActionWidth > 2 && !isDraggingThis {
@@ -425,7 +426,7 @@ struct MainView: View {
             deviceCard(device, isDraggingThis: isDraggingThis)
                 .offset(x: isDraggingThis ? 0 : totalSwipeX)
                 .simultaneousGesture(
-                    DragGesture(minimumDistance: 12)
+                    DragGesture(minimumDistance: 12, coordinateSpace: .global)
                         .onChanged { value in
                             guard draggingDeviceId == nil else { return }
                             if swipeDragUuid != device.uuid {
@@ -441,10 +442,10 @@ struct MainView: View {
                             }
                             swipeDeltaX = value.translation.width
                             let projected = restX + value.translation.width
-                            if projected < -105 && !triggeredDeepSwipeHaptic {
+                            if projected < deepThreshold && !triggeredDeepSwipeHaptic {
                                 triggeredDeepSwipeHaptic = true
-                                HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.7, style: .heavy)
-                            } else if projected >= -105 {
+                                HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.75, style: .heavy)
+                            } else if projected >= deepThreshold {
                                 triggeredDeepSwipeHaptic = false
                             }
                         }
@@ -453,11 +454,16 @@ struct MainView: View {
                             let projected = restX + value.translation.width
                             triggeredDeepSwipeHaptic = false
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                if projected < -105 {
+                                if projected < deepThreshold {
                                     openSwipeUuid = nil
                                     pendingDeleteDevice = device
+                                } else if projected < -36 {
+                                    if openSwipeUuid != device.uuid {
+                                        HapticFeedback.shared.selection()
+                                    }
+                                    openSwipeUuid = device.uuid
                                 } else {
-                                    openSwipeUuid = (projected < -36) ? device.uuid : nil
+                                    openSwipeUuid = nil
                                 }
                                 swipeDragUuid = nil
                                 swipeDeltaX = 0

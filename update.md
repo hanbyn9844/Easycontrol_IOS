@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.28 (2026-12-02)
+- **修复左滑手势坐标系漂移导致深拉阈值与震动未触发的问题**：
+  - [MainView.swift](Easycontrol/Sources/Views/MainView.swift) 中左滑 `DragGesture` 原先采用默认 `.local` 坐标系且挂在 `.offset(x: totalSwipeX)` 之后，卡片随手指左移时原点同步左移导致 `translation.width` 缩水/震荡、难以稳定穿过深拉阈值；现改用 `.global` 全局坐标系实现稳定 1:1 跟手，并将深拉阈值统一调优为 `-100pt`（左滑露出「删除」按钮时轻震，拉至「松手删除」时重震）。
+  - 完善 [HapticFeedback.swift](Easycontrol/Sources/Models/HapticFeedback.swift) 的 `CoreHaptics` / `UIImpactFeedbackGenerator` 调用日志，方便确认触感触发状态。
+
 ## v1.0.27 (2026-12-02)
 - **接入 CoreHaptics 底层触感引擎修复左滑与拖动无振动问题**：
   - 新增 [HapticFeedback.swift](Easycontrol/Sources/Models/HapticFeedback.swift)，在滑动/长按手势开始时提前预热 `CHHapticEngine`，达到左滑深拉 `-105pt` 阈值、长按弹窗及拖动换位时直接通过 `CoreHaptics` 瞬态触感事件触发振动，并在不支持或受限时回退至绑定当前 `UIWindow` 的 `UIImpactFeedbackGenerator(style:view:)`。

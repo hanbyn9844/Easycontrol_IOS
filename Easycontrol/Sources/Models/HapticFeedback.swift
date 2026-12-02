@@ -13,6 +13,11 @@ final class HapticFeedback {
     private init() {}
 
     func prepare() {
+        let supports = CHHapticEngine.capabilitiesForHardware().supportsHaptics
+        if !didLogCapability {
+            didLogCapability = true
+            AppLogger.log("Haptic", "prepare supportsCoreHaptics=\(supports)")
+        }
         _ = ensureEngine()
     }
 
@@ -20,7 +25,7 @@ final class HapticFeedback {
         let supports = CHHapticEngine.capabilitiesForHardware().supportsHaptics
         if !didLogCapability {
             didLogCapability = true
-            AppLogger.log("Haptic", "supportsCoreHaptics=\(supports)")
+            AppLogger.log("Haptic", "impact supportsCoreHaptics=\(supports)")
         }
 
         if supports, let eng = ensureEngine() {
@@ -37,6 +42,7 @@ final class HapticFeedback {
                 let pattern = try CHHapticPattern(events: [event], parameters: [])
                 let player = try eng.makePlayer(with: pattern)
                 try player.start(atTime: CHHapticTimeImmediate)
+                AppLogger.log("Haptic", "CoreHaptics played intensity=\(intensity)")
                 return
             } catch {
                 AppLogger.log("Haptic", "CoreHaptics play failed: \(error.localizedDescription)")
@@ -47,8 +53,10 @@ final class HapticFeedback {
             let gen = UIImpactFeedbackGenerator(style: style, view: view)
             gen.prepare()
             gen.impactOccurred(intensity: CGFloat(intensity))
+            AppLogger.log("Haptic", "UIImpactFeedbackGenerator played intensity=\(intensity)")
         } else {
             AudioServicesPlaySystemSound(1520)
+            AppLogger.log("Haptic", "AudioServicesPlaySystemSound(1520) played")
         }
     }
 

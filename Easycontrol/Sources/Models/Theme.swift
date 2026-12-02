@@ -46,26 +46,38 @@ enum AppTheme {
         return badgePairs[Int(hash % UInt64(badgePairs.count))]
     }
 
+    static func normalizedKnownBrand(in raw: String) -> String? {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return nil }
+        if lower.contains("samsung") || lower.hasPrefix("sm-") { return "samsung" }
+        if lower.contains("xiaomi") || lower.contains("redmi") || lower.contains("poco") { return "xiaomi" }
+        if lower.contains("google") || lower.contains("pixel") { return "google" }
+        if lower.contains("huawei") { return "huawei" }
+        if lower.contains("oneplus") { return "oneplus" }
+        if lower.contains("oppo") { return "oppo" }
+        if lower.contains("vivo") || lower.contains("iqoo") { return "vivo" }
+        if lower.contains("honor") { return "honor" }
+        if lower.contains("motorola") || lower.contains("moto") { return "motorola" }
+        if lower.contains("sony") { return "sony" }
+        return nil
+    }
+
     static func brandSymbol(for brand: String) -> String {
-        switch brand.lowercased() {
-        case "samsung", "xiaomi", "redmi", "poco", "google", "huawei", "oneplus", "oppo", "vivo", "honor", "motorola", "moto", "sony":
-            return "smartphone"
-        default:
-            return "iphone.gen3"
-        }
+        normalizedKnownBrand(in: brand) != nil ? "smartphone" : "iphone.gen3"
     }
 
     static func brandAssetName(for brand: String) -> String? {
-        switch brand.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        guard let known = normalizedKnownBrand(in: brand) else { return nil }
+        switch known {
         case "samsung": return "brand_samsung"
-        case "xiaomi", "redmi", "poco": return "brand_xiaomi"
+        case "xiaomi": return "brand_xiaomi"
         case "google": return "brand_google"
         case "huawei": return "brand_huawei"
         case "oneplus": return "brand_oneplus"
         case "oppo": return "brand_oppo"
         case "vivo": return "brand_vivo"
         case "honor": return "brand_honor"
-        case "motorola", "moto": return "brand_motorola"
+        case "motorola": return "brand_motorola"
         case "sony": return "brand_sony"
         default: return nil
         }

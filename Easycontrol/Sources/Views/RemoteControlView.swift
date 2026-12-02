@@ -118,13 +118,16 @@ struct RemoteControlView: View {
                     }
                     morePos = CGPoint(x: x, y: y)
                 }
+                applyControlOrientation()
             }
-            .onChange(of: session.videoSize) { _, newSize in
-                guard settings.autoRotate, newSize.width > 0, newSize.height > 0 else { return }
-                let isLandscape = newSize.width > newSize.height
-                if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: isLandscape ? .landscapeRight : .portrait)) { _ in }
-                }
+            .onDisappear {
+                OrientationManager.shared.apply(mask: .allButUpsideDown)
+            }
+            .onChange(of: settings.autoRotate) { _, _ in
+                applyControlOrientation()
+            }
+            .onChange(of: session.videoSize) { _, _ in
+                applyControlOrientation()
             }
         }
         .statusBarHidden(true)
@@ -133,6 +136,24 @@ struct RemoteControlView: View {
         }
         .sheet(isPresented: $showLogSheet) {
             DiagnosticLogView()
+        }
+    }
+
+    private func applyControlOrientation() {
+        if settings.autoRotate {
+            let hasSize = session.videoSize.width > 0 && session.videoSize.height > 0
+            let isLandscape = hasSize && session.videoSize.width > session.videoSize.height
+            let currentIsLandscape = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?
+                .effectiveGeometry.interfaceOrientation.isLandscape
+            let target: UIInterfaceOrientationMask? = (hasSize && currentIsLandscape != isLandscape)
+                ? (isLandscape ? .landscapeRight : .portrait)
+                : nil
+            OrientationManager.shared.apply(
+                mask: .allButUpsideDown,
+                requestOrientation: target
+            )
+        } else {
+            OrientationManager.shared.apply(mask: .portrait, requestOrientation: .portrait)
         }
     }
 
@@ -331,9 +352,16 @@ struct RemoteControlView: View {
                         showMoreMenu = false
                         SessionManager.shared.minimizeActiveSession()
                     }
-                    menuTile(icon: "rotate.right", title: L("旋转屏幕", "Rotate")) {
+                    menuTile(icon: "rotate.right", title: L("旋转被控端", "Rotate Remote")) {
                         session.sendRotate()
                         showMoreMenu = false
+                    }
+                    menuTile(
+                        icon: settings.autoRotate ? "arrow.triangle.2.circlepath" : "lock.rotation",
+                        title: settings.autoRotate ? L("随屏旋转:开", "Auto-Rotate:On") : L("随屏旋转:关", "Auto-Rotate:Off"),
+                        glassTint: settings.autoRotate ? Color.blue.opacity(0.65) : nil
+                    ) {
+                        settings.autoRotate.toggle()
                     }
                     menuTile(icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled", title: L("导航栏", "Nav Bar")) {
                         session.showNavBar.toggle()

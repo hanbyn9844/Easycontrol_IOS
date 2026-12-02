@@ -1,5 +1,14 @@
 # 更新记录 (Changelog)
 
+## v1.0.30 (2026-12-02)
+- **彻底修复控制界面旋转锁定与浮窗旋转开关**：
+  - 在 [EasycontrolApp.swift](Easycontrol/Sources/EasycontrolApp.swift) 引入 `AppDelegate` + `OrientationManager`，真正接管窗口级方向限制：当设置中「自动旋转控制界面」关闭时，控制界面严格锁定竖屏，不再因横握 iPhone 导致画面跟着横屏或触发横向分辨率自适应；开启时才允许横竖屏随画面/手机旋转。
+  - 优化 [RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift) 浮窗菜单：新增「随屏旋转: 开/关」快捷开关（可直接控制界面是否随屏旋转），并将原「旋转屏幕」明确为「旋转被控端」（向安卓端发送手动旋屏指令）。
+- **新增外观主题设置（跟随手机 / 黑夜模式 / 白天模式）**：
+  - 在 [AppSettings.swift](Easycontrol/Sources/Models/AppSettings.swift) 与 [SettingsView.swift](Easycontrol/Sources/Views/SettingsView.swift) 新增「外观主题」选项，同时应用 SwiftUI `.preferredColorScheme` 与全窗口 `overrideUserInterfaceStyle` 即时切换。
+- **增强 LineageOS 等第三方系统品牌图标识别**：
+  - 扩展 [DeviceOperations.swift](Easycontrol/Sources/Core/Network/DeviceOperations.swift)、[ClientStream.swift](Easycontrol/Sources/Core/Network/ClientStream.swift) 与 [Theme.swift](Easycontrol/Sources/Models/Theme.swift)，综合读取 OpCore `capabilities`（`brand/manufacturer/model`）及多组系统属性（`ro.product.brand`、`manufacturer`、`vendor.brand`、`odm.brand`、`SM-` 型号前缀等），解决三星 LineageOS 连接后未显示品牌图标的问题。
+
 ## v1.0.29 (2026-12-02)
 - **无限左拉删除 + 渐强持续触感反馈（仿 Gmail 丝滑左滑手感）**：
   - 取消 [MainView.swift](Easycontrol/Sources/Views/MainView.swift) 原先 `-155pt` 左滑硬限位，改为无阻尼无限跟手左拉，红色液态玻璃删除条随拉动宽度同步延展铺满；

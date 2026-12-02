@@ -1,9 +1,41 @@
 import Foundation
 import Combine
+import SwiftUI
+import UIKit
 
 enum AppLanguage: String, CaseIterable {
     case zh = "zh"
     case en = "en"
+}
+
+enum AppThemeMode: String, CaseIterable, Codable, Sendable {
+    case system = "system"
+    case dark = "dark"
+    case light = "light"
+
+    var displayTitle: String {
+        switch self {
+        case .system: return L("跟随手机", "Follow System")
+        case .dark: return L("黑夜模式", "Dark Mode")
+        case .light: return L("白天模式", "Light Mode")
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
+
+    var uiStyle: UIUserInterfaceStyle {
+        switch self {
+        case .system: return .unspecified
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
 }
 
 enum GlobalNetworkRoute: String, CaseIterable, Codable, Sendable {
@@ -60,6 +92,13 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(networkRoute.rawValue, forKey: Self.networkRouteKey) }
     }
 
+    @Published var themeMode: AppThemeMode {
+        didSet {
+            UserDefaults.standard.set(themeMode.rawValue, forKey: "appThemeMode")
+            applyThemeToWindows()
+        }
+    }
+
     nonisolated static var currentNetworkRoute: GlobalNetworkRoute {
         let raw = UserDefaults.standard.string(forKey: networkRouteKey) ?? GlobalNetworkRoute.auto.rawValue
         return GlobalNetworkRoute(rawValue: raw) ?? .auto
@@ -79,6 +118,18 @@ final class AppSettings: ObservableObject {
         AppLogger.isEnabled = logEnabled
         let savedRoute = UserDefaults.standard.string(forKey: Self.networkRouteKey) ?? GlobalNetworkRoute.auto.rawValue
         self.networkRoute = GlobalNetworkRoute(rawValue: savedRoute) ?? .auto
+        let savedTheme = UserDefaults.standard.string(forKey: "appThemeMode") ?? AppThemeMode.system.rawValue
+        self.themeMode = AppThemeMode(rawValue: savedTheme) ?? .system
+    }
+
+    func applyThemeToWindows() {
+        let style = themeMode.uiStyle
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
     }
 
     func toggleLanguage() {

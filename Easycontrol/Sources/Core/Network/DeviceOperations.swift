@@ -185,10 +185,35 @@ final class DeviceOperations {
         }
     }
 
+    static func pickBestBrand(from candidates: [String]) -> String {
+        let cleaned = candidates.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        for item in cleaned {
+            if let known = AppTheme.normalizedKnownBrand(in: item) {
+                return known
+            }
+        }
+        let generic = Set(["lineage", "lineageos", "aosp", "android", "generic", "unknown", "qti", "qualcomm", "mediatek"])
+        if let specific = cleaned.first(where: { !generic.contains($0.lowercased()) }) {
+            return specific
+        }
+        return cleaned.first ?? ""
+    }
+
+    static func resolveBrandFromAdb(_ adb: AdbClient) -> String {
+        let cmd = "getprop ro.product.brand; getprop ro.product.manufacturer; getprop ro.product.vendor.brand; getprop ro.product.vendor.manufacturer; getprop ro.product.odm.brand; getprop ro.product.system.brand; getprop ro.product.model; getprop ro.product.device"
+        let raw = (try? adb.runAdbCmd(cmd)) ?? ""
+        let lines = raw.components(separatedBy: .newlines)
+        let resolved = pickBestBrand(from: lines)
+        AppLogger.log("Brand", "ADB props -> '\(resolved)' (rawLines=\(lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(5).joined(separator: ",")))")
+        return resolved
+    }
+
     func readOpCoreBrand() throws -> String {
         try withEndpoint { target in
+            let canAdb = target.adbPort > 0 && target.adbPort <= 65535
             if AdbSessionPool.shared.isOpCoreUnsupported(host: target.address, port: target.serverPort) {
-                return (try? runAdbOperation(target: target) { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
+                guard canAdb else { return "" }
+                return (try? runAdbOperation(target: target) { Self.resolveBrandFromAdb($0) }) ?? ""
             }
             do {
                 let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], target: target, connectTimeoutMs: 2000, readTimeoutMs: 2000)
@@ -196,10 +221,28 @@ final class DeviceOperations {
                 guard (caps["version"] as? Int) == 1 else {
                     throw SocketError.readFailed("Unsupported OpCore management version")
                 }
-                return caps["brand"] as? String ?? ""
+                let rawCandidates = [
+                    caps["brand"] as? String ?? "",
+                    caps["manufacturer"] as? String ?? "",
+                    caps["vendor"] as? String ?? "",
+                    caps["model"] as? String ?? "",
+                    caps["device"] as? String ?? ""
+                ]
+                let picked = Self.pickBestBrand(from: rawCandidates)
+                AppLogger.log("Brand", "OpCore caps brand='\(caps["brand"] as? String ?? "")' picked='\(picked)'")
+                if AppTheme.normalizedKnownBrand(in: picked) != nil {
+                    return picked
+                }
+                if canAdb, let adbBrand = try? runAdbOperation(target: target, { Self.resolveBrandFromAdb($0) }), !adbBrand.isEmpty {
+                    if AppTheme.normalizedKnownBrand(in: adbBrand) != nil || picked.isEmpty {
+                        return adbBrand
+                    }
+                }
+                return picked
             } catch {
                 AdbSessionPool.shared.markOpCoreUnsupported(host: target.address, port: target.serverPort)
-                return (try? runAdbOperation(target: target) { try $0.runAdbCmd("getprop ro.product.brand") }) ?? ""
+                guard canAdb else { return "" }
+                return (try? runAdbOperation(target: target) { Self.resolveBrandFromAdb($0) }) ?? ""
             }
         }
     }

@@ -16,10 +16,18 @@ struct SettingsView: View {
                     Toggle(isOn: $settings.autoRotate) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("自动旋转控制界面", "Auto-Rotate Control View"))
-                            Text(L("全屏控制时随被控端横竖屏自动旋转", "Follow remote orientation in fullscreen"))
+                            Text(L("关闭时锁定竖屏，不会因横握手机而旋转；开启后随画面与手机方向旋转", "Locks portrait when off; rotates with screen and iPhone when on"))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
+                    }
+
+                    Picker(selection: $settings.themeMode) {
+                        ForEach(AppThemeMode.allCases, id: \.self) { mode in
+                            Text(mode.displayTitle).tag(mode)
+                        }
+                    } label: {
+                        Text(L("外观主题", "Appearance"))
                     }
 
                     Button {

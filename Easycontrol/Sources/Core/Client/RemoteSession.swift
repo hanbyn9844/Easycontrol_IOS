@@ -120,7 +120,9 @@ final class RemoteSession: ObservableObject, Identifiable {
                 height: Int32(device.customResolutionHeight)
             ))
         } else if device.changeResolutionOnRunning, let ratio = pendingViewportRatio, ratio > 0 {
-            sendPacket(ControlPacket.changeResolution(ratio: ratio))
+            if AppSettings.shared.autoRotate || ratio <= 1.0 {
+                sendPacket(ControlPacket.changeResolution(ratio: ratio))
+            }
         }
         if !device.isTempDevice && device.wakeOnConnect {
             sendPacket(ControlPacket.powerEvent(mode: 1))
@@ -367,6 +369,7 @@ final class RemoteSession: ObservableObject, Identifiable {
         guard ratio > 0 else { return }
         pendingViewportRatio = ratio
         guard isConnected, !device.customResolutionOnConnect && device.changeResolutionOnRunning else { return }
+        if !AppSettings.shared.autoRotate && ratio > 1.0 { return }
         sendPacket(ControlPacket.changeResolution(ratio: ratio))
     }
 

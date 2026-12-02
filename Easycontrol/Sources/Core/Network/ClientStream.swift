@@ -363,9 +363,14 @@ final class ClientStream: @unchecked Sendable {
     // MARK: - Stream Read / Write
     func readDeviceBrand() -> String {
         if activeDevice.usesOpCore {
-            return (try? DeviceOperations(device: activeDevice).readOpCoreBrand()) ?? opCoreBrand
+            let b = (try? DeviceOperations(device: activeDevice).readOpCoreBrand()) ?? opCoreBrand
+            AppLogger.log("Brand", "OpCore resolved brand='\(b)'")
+            return b
         }
-        return (try? adb?.runAdbCmd("getprop ro.product.brand")) ?? ""
+        guard let adb else { return "" }
+        let b = DeviceOperations.resolveBrandFromAdb(adb)
+        AppLogger.log("Brand", "ADB resolved brand='\(b)'")
+        return b
     }
 
     func runShell(_ cmd: String) throws -> String {

@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.37 (2026-12-02)
+- **收紧全屏悬浮球手势作用域 & 补充触控事件诊断日志**：
+  - 将 [RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift) 悬浮球 `.highPriorityGesture(DragGesture(minimumDistance: 0))` 移到 `.position(...)` 之前，确保手势识别区严格限定在悬浮球本身而不扩及整屏容器；
+  - 在 [VideoSurfaceView.swift](Easycontrol/Sources/Views/VideoSurfaceView.swift) 与 [SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift) 增加 `[VideoUI]` / `[Touch]` / `[SessionMgr]` 前序诊断日志，精确定位窗口切换全屏后的触控接收状态。
+
 ## v1.0.36 (2026-12-02)
 - **修复窗口模式切换至全屏模式后触摸失效问题**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)、[VideoSurfaceView.swift](Easycontrol/Sources/Views/VideoSurfaceView.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift)）：
   - 在小窗 `···` 菜单触发全屏/最小化/关闭前留出 `0.12~0.14s` 菜单收起缓冲，避免 iOS `UIMenu` 销毁动画与 `fullScreenCover` 弹窗动画并发导致新窗口触控响应链路卡死；

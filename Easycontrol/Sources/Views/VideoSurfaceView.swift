@@ -47,6 +47,7 @@ final class TouchVideoUIView: UIView {
     private var activeTouches: [ObjectIdentifier: (pointerId: UInt8, downTime: TimeInterval, lastPt: CGPoint)] = [:]
     private var lastReportedSize: CGSize = .zero
     private var hasNotifiedLayerReady = false
+    private var touchDiagCount = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -65,6 +66,8 @@ final class TouchVideoUIView: UIView {
             displayLayer.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
             layer.insertSublayer(displayLayer, at: 0)
             attachedLayer = displayLayer
+            touchDiagCount = 0
+            AppLogger.log("VideoUI", "attach crop=\(adaptiveCrop) bounds=\(Int(bounds.width))x\(Int(bounds.height))")
             if bounds.width > 0 && bounds.height > 0 {
                 onLayerReady?()
             }
@@ -160,6 +163,10 @@ final class TouchVideoUIView: UIView {
             let now = touch.timestamp
             activeTouches[key] = (pid, now, loc)
             let norm = normalizedPoint(for: touch)
+            if touchDiagCount < 6 {
+                touchDiagCount += 1
+                AppLogger.log("Touch", "UI Down #\(touchDiagCount) pid=\(pid) norm=(\(String(format: "%.2f", norm.x)),\(String(format: "%.2f", norm.y))) bounds=\(Int(bounds.width))x\(Int(bounds.height))")
+            }
             onTouch?(ControlPacket.actionDown, pid, Float(norm.x), Float(norm.y), 0)
         }
     }
@@ -194,6 +201,9 @@ final class TouchVideoUIView: UIView {
             guard let info = activeTouches.removeValue(forKey: key) else { continue }
             let offsetMs = Int32(max(0, (touch.timestamp - info.downTime) * 1000))
             let norm = normalizedPoint(for: touch)
+            if touchDiagCount <= 6 {
+                AppLogger.log("Touch", "UI Up pid=\(info.pointerId) norm=(\(String(format: "%.2f", norm.x)),\(String(format: "%.2f", norm.y)))")
+            }
             onTouch?(ControlPacket.actionUp, info.pointerId, Float(norm.x), Float(norm.y), offsetMs)
         }
     }

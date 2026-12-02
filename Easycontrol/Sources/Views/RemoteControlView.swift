@@ -238,7 +238,6 @@ struct RemoteControlView: View {
         .shadow(color: .black.opacity(isDockedPill ? 0.18 : 0.35), radius: isDraggingMore ? 12 : 7, y: 2)
         .scaleEffect(isDraggingMore ? 1.08 : 1.0)
         .contentShape(Rectangle().inset(by: -12))
-        .position(x: curX, y: curY)
         .highPriorityGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named("remoteRoot"))
                 .onChanged { value in
@@ -297,6 +296,7 @@ struct RemoteControlView: View {
                     }
                 }
         )
+        .position(x: curX, y: curY)
     }
 
     private var moreMenuCard: some View {

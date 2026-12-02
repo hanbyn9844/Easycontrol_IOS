@@ -105,6 +105,7 @@ final class SessionManager: ObservableObject {
 
     func maximizeSession(uuid: String) {
         guard let session = sessions.first(where: { $0.id == uuid }) else { return }
+        AppLogger.log("SessionMgr", "maximizeSession uuid=\(uuid)")
         objectWillChange.send()
         session.releaseAllPointers()
         session.preferWindowOnRestore = false

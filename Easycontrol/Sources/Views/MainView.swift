@@ -25,6 +25,7 @@ struct MainView: View {
     @State private var swipeDragUuid: String?
     @State private var swipeDeltaX: CGFloat = 0
     @State private var triggeredDeepSwipeHaptic = false
+    @State private var triggeredDirectDeleteHaptic = false
     @State private var pendingDeleteDevice: Device?
 
     @State private var showSettings = false
@@ -156,6 +157,9 @@ struct MainView: View {
                     }
                 }
             }
+        }
+        .onDisappear {
+            HapticFeedback.shared.stopContinuous()
         }
         .sheet(isPresented: $showAddDevice) {
             DeviceDetailView()
@@ -393,10 +397,12 @@ struct MainView: View {
         let isDraggingThis = draggingDeviceId == device.uuid
         let restX: CGFloat = (openSwipeUuid == device.uuid) ? -84 : 0
         let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
-        let totalSwipeX = min(10, max(-155, restX + activeDeltaX))
+        let totalSwipeX = min(10, restX + activeDeltaX)
         let visibleActionWidth = max(0, -totalSwipeX - 8)
-        let deepThreshold: CGFloat = -100
-        let isDeepPull = totalSwipeX < deepThreshold
+        let confirmThreshold: CGFloat = -150
+        let directDeleteThreshold: CGFloat = -250
+        let isConfirmPull = totalSwipeX < confirmThreshold
+        let isDirectDeletePull = totalSwipeX <= directDeleteThreshold
 
         return ZStack(alignment: .trailing) {
             if visibleActionWidth > 2 && !isDraggingThis {
@@ -407,10 +413,10 @@ struct MainView: View {
                     pendingDeleteDevice = device
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: isDeepPull ? "trash.fill" : "trash")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(isDeepPull ? L("松手删除", "Release") : L("删除", "Delete"))
-                            .font(.caption2.weight(.medium))
+                        Image(systemName: isConfirmPull ? "trash.fill" : "trash")
+                            .font(.system(size: isDirectDeletePull ? 20 : 16, weight: .semibold))
+                        Text(isDirectDeletePull ? L("直接删除", "Delete Now") : (isConfirmPull ? L("松手确认", "Release") : L("删除", "Delete")))
+                            .font(.caption2.weight(isDirectDeletePull ? .bold : .medium))
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -438,23 +444,45 @@ struct MainView: View {
                                 }
                                 swipeDragUuid = device.uuid
                                 triggeredDeepSwipeHaptic = false
+                                triggeredDirectDeleteHaptic = false
                                 HapticFeedback.shared.prepare()
                             }
                             swipeDeltaX = value.translation.width
                             let projected = restX + value.translation.width
-                            if projected < deepThreshold && !triggeredDeepSwipeHaptic {
-                                triggeredDeepSwipeHaptic = true
-                                HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.75, style: .heavy)
-                            } else if projected >= deepThreshold {
-                                triggeredDeepSwipeHaptic = false
+                            if projected < confirmThreshold {
+                                if !triggeredDeepSwipeHaptic {
+                                    triggeredDeepSwipeHaptic = true
+                                    HapticFeedback.shared.impact(intensity: 0.65, sharpness: 0.55, style: .medium)
+                                }
+                                let progress = Float((-projected + confirmThreshold) / (confirmThreshold - directDeleteThreshold))
+                                HapticFeedback.shared.updateContinuous(progress: progress)
+                                if projected <= directDeleteThreshold {
+                                    if !triggeredDirectDeleteHaptic {
+                                        triggeredDirectDeleteHaptic = true
+                                        HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.9, style: .heavy)
+                                    }
+                                } else {
+                                    triggeredDirectDeleteHaptic = false
+                                }
+                            } else {
+                                if triggeredDeepSwipeHaptic {
+                                    triggeredDeepSwipeHaptic = false
+                                    triggeredDirectDeleteHaptic = false
+                                    HapticFeedback.shared.stopContinuous()
+                                }
                             }
                         }
                         .onEnded { value in
                             guard swipeDragUuid == device.uuid else { return }
                             let projected = restX + value.translation.width
                             triggeredDeepSwipeHaptic = false
+                            triggeredDirectDeleteHaptic = false
+                            HapticFeedback.shared.stopContinuous()
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                if projected < deepThreshold {
+                                if projected <= directDeleteThreshold {
+                                    openSwipeUuid = nil
+                                    store.delete(uuid: device.uuid)
+                                } else if projected < confirmThreshold {
                                     openSwipeUuid = nil
                                     pendingDeleteDevice = device
                                 } else if projected < -36 {

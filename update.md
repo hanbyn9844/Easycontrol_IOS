@@ -1,5 +1,14 @@
 # 更新记录 (Changelog)
 
+## v1.0.29 (2026-12-02)
+- **无限左拉删除 + 渐强持续触感反馈（仿 Gmail 丝滑左滑手感）**：
+  - 取消 [MainView.swift](Easycontrol/Sources/Views/MainView.swift) 原先 `-155pt` 左滑硬限位，改为无阻尼无限跟手左拉，红色液态玻璃删除条随拉动宽度同步延展铺满；
+  - 新增分级触感与操作区间：
+    - `-36pt ~ -150pt`：松手停靠显示「删除」按钮（轻震提示）；
+    - `-150pt ~ -250pt`：切换「松手确认」，拉动过程中 `CoreHaptics` 持续振动强度从 `28%` 渐强至 `100%`，松手弹出删除确认框；
+    - `-250pt` 及以上：强震锁档并切换「直接删除」，松手即刻删除设备无需二次弹窗。
+  - 在 [HapticFeedback.swift](Easycontrol/Sources/Models/HapticFeedback.swift) 中基于 `CHHapticAdvancedPatternPlayer` 实现连续动态强度/锐度调制及安全停止机制。
+
 ## v1.0.28 (2026-12-02)
 - **修复左滑手势坐标系漂移导致深拉阈值与震动未触发的问题**：
   - [MainView.swift](Easycontrol/Sources/Views/MainView.swift) 中左滑 `DragGesture` 原先采用默认 `.local` 坐标系且挂在 `.offset(x: totalSwipeX)` 之后，卡片随手指左移时原点同步左移导致 `translation.width` 缩水/震荡、难以稳定穿过深拉阈值；现改用 `.global` 全局坐标系实现稳定 1:1 跟手，并将深拉阈值统一调优为 `-100pt`（左滑露出「删除」按钮时轻震，拉至「松手删除」时重震）。

@@ -124,7 +124,8 @@ final class AdbStream: @unchecked Sendable {
         let maxChunk = max(1024, min(Int(AdbProto.connectMaxData), client.maxPayload))
         while offset < data.count {
             let chunkLen = min(maxChunk, data.count - offset)
-            let chunk = data.subdata(in: offset..<(offset + chunkLen))
+            let start = data.startIndex + offset
+            let chunk = data.subdata(in: start..<(start + chunkLen))
             offset += chunkLen
 
             cond.lock()
@@ -156,11 +157,16 @@ final class AdbStream: @unchecked Sendable {
             }
             cond.wait()
         }
-        let end = readOffset + count
-        let slice = buffer.subdata(in: readOffset..<end)
-        readOffset = end
+        let start = buffer.startIndex + readOffset
+        let slice = buffer.subdata(in: start..<(start + count))
+        readOffset += count
         if readOffset > 65536 {
-            buffer.removeFirst(readOffset)
+            let remStart = buffer.startIndex + readOffset
+            if remStart < buffer.endIndex {
+                buffer = buffer.subdata(in: remStart..<buffer.endIndex)
+            } else {
+                buffer.removeAll(keepingCapacity: false)
+            }
             readOffset = 0
         }
         return slice
@@ -194,7 +200,8 @@ final class AdbStream: @unchecked Sendable {
         while !isClosed {
             cond.wait()
         }
-        let rem = buffer.subdata(in: readOffset..<buffer.count)
+        let remStart = buffer.startIndex + readOffset
+        let rem = remStart < buffer.endIndex ? buffer.subdata(in: remStart..<buffer.endIndex) : Data()
         buffer.removeAll()
         readOffset = 0
         return rem
@@ -400,7 +407,8 @@ final class AdbClient: @unchecked Sendable {
             if token?.isCancelled == true { throw CancellationError() }
             let count = min(chunkSize, data.count - offset)
             var pkt = AdbProto.syncHeader(id: "DATA", arg: UInt32(count))
-            pkt.append(data.subdata(in: offset..<(offset + count)))
+            let start = data.startIndex + offset
+            pkt.append(data.subdata(in: start..<(start + count)))
             try stream.write(pkt)
             offset += count
             onProgress?(Double(offset) / Double(total))

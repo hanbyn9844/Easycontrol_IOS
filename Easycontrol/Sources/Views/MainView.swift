@@ -25,6 +25,7 @@ struct MainView: View {
     @State private var swipeDragUuid: String?
     @State private var swipeDeltaX: CGFloat = 0
     @State private var triggeredDeepSwipeHaptic = false
+    @State private var deepSwipeHapticCount = 0
     @State private var pendingDeleteDevice: Device?
 
     @State private var showSettings = false
@@ -147,6 +148,7 @@ struct MainView: View {
             }
             .animation(.spring(response: 0.24, dampingFraction: 0.84), value: actionMenuDevice?.uuid)
         }
+        .sensoryFeedback(.impact(weight: .heavy, intensity: 1.0), trigger: deepSwipeHapticCount)
         .onAppear {
             if !didAutoStart {
                 didAutoStart = true
@@ -442,9 +444,7 @@ struct MainView: View {
                             let projected = restX + value.translation.width
                             if projected < -105 && !triggeredDeepSwipeHaptic {
                                 triggeredDeepSwipeHaptic = true
-                                let haptic = UIImpactFeedbackGenerator(style: .heavy)
-                                haptic.prepare()
-                                haptic.impactOccurred()
+                                deepSwipeHapticCount += 1
                             } else if projected >= -105 {
                                 triggeredDeepSwipeHaptic = false
                             }

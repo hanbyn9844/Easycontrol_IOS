@@ -1,5 +1,12 @@
 # 更新记录 (Changelog)
 
+## v1.0.26 (2026-12-02)
+- **彻底修复 ADB 流读取超 64KB 时的 `Data.subdata` 越界闪崩**（小米 `206` 连接崩溃根因）：
+  - 在 [AdbClient.swift](Easycontrol/Sources/Core/Network/AdbClient.swift) 的 `AdbStream.readExact` 中，原先 `buffer.removeFirst(readOffset)` 会使 `Data.startIndex` 向前偏移且不归零，导致下一帧调用 `buffer.subdata(in: 0..<4)` 时因下标小于 `startIndex` 触发 Swift 运行时 `SIGTRAP` 崩溃；
+  - 现统一按 `startIndex + readOffset` 切片并在消费超过 `64KB` 后通过 `subdata` 生成新缓冲归零 `startIndex`，同步加固 `readAllUntilClose`、`write`、`pushFile` 与 [DeviceOperations.swift](Easycontrol/Sources/Core/Network/DeviceOperations.swift) 的切片索引计算。
+- **优化左滑深拉震动触发机制**：
+  - 将 [MainView.swift](Easycontrol/Sources/Views/MainView.swift) 临时 `UIImpactFeedbackGenerator` 实例替换为 SwiftUI 原生 `.sensoryFeedback(.impact(weight: .heavy, intensity: 1.0), trigger:)`，避免手势帧内创建即释放导致 Taptic Engine 未就绪。
+
 ## v1.0.25 (2026-12-02)
 - **修复左滑删除按钮与卡片重叠 & 增强深拉震动提示**：
   - 严格按卡片滑出宽度裁剪右侧红色「删除」按钮并固定 8pt 间距，彻底消除按钮边缘穿插在卡片下方的问题；

@@ -307,7 +307,8 @@ final class DeviceOperations {
                     var pkt = Data()
                     var countBE = Int32(count).bigEndian
                     withUnsafeBytes(of: &countBE) { pkt.append(contentsOf: $0) }
-                    pkt.append(data.subdata(in: offset..<(offset + count)))
+                    let start = data.startIndex + offset
+                    pkt.append(data.subdata(in: start..<(start + count)))
                     try sock.write(pkt)
                     offset += count
                     onProgress?(Double(offset) / Double(total))

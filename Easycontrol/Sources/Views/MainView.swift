@@ -371,51 +371,30 @@ struct MainView: View {
 
     private func swipeableDeviceRow(_ device: Device) -> some View {
         let isDraggingThis = draggingDeviceId == device.uuid
-        let restX: CGFloat = (openSwipeUuid == device.uuid) ? -132 : 0
+        let restX: CGFloat = (openSwipeUuid == device.uuid) ? -76 : 0
         let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
-        let totalSwipeX = min(12, max(-148, restX + activeDeltaX))
+        let totalSwipeX = min(12, max(-96, restX + activeDeltaX))
 
         return ZStack(alignment: .trailing) {
             if totalSwipeX < -4 && !isDraggingThis {
-                HStack(spacing: 8) {
-                    Button {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            openSwipeUuid = nil
-                        }
-                        editingDevice = device
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text(L("设置", "Settings"))
-                                .font(.caption2.weight(.medium))
-                        }
-                        .frame(width: 58)
-                        .frame(maxHeight: .infinity)
+                Button(role: .destructive) {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        openSwipeUuid = nil
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(.blue)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-
-                    Button(role: .destructive) {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            openSwipeUuid = nil
-                        }
-                        store.delete(device)
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text(L("删除", "Delete"))
-                                .font(.caption2.weight(.medium))
-                        }
-                        .frame(width: 58)
-                        .frame(maxHeight: .infinity)
+                    store.delete(device)
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text(L("删除", "Delete"))
+                            .font(.caption2.weight(.medium))
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(AppTheme.alert)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    .frame(width: 64)
+                    .frame(maxHeight: .infinity)
                 }
+                .buttonStyle(.glassProminent)
+                .tint(AppTheme.alert)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
                 .padding(.vertical, 2)
                 .transition(.opacity)
             }
@@ -441,7 +420,7 @@ struct MainView: View {
                             guard swipeDragUuid == device.uuid else { return }
                             let projected = restX + value.translation.width
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                openSwipeUuid = (projected < -60) ? device.uuid : nil
+                                openSwipeUuid = (projected < -36) ? device.uuid : nil
                                 swipeDragUuid = nil
                                 swipeDeltaX = 0
                             }
@@ -526,14 +505,6 @@ struct MainView: View {
                         .foregroundColor(AppTheme.onCardBackground)
                         .lineLimit(1)
 
-                    Text(device.usesOpCore ? L("直连", "Direct") : "ADB")
-                        .font(.caption2.weight(.medium))
-                        .foregroundColor(AppTheme.onCardBackgroundSecond)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(AppTheme.onCardBackgroundSecond.opacity(0.14))
-                        .cornerRadius(5)
-
                     if let brandLabel = AppTheme.brandDisplayLabel(for: device.cachedBrand) {
                         Text(brandLabel)
                             .font(.caption2.weight(.medium))
@@ -554,6 +525,30 @@ struct MainView: View {
                             .cornerRadius(6)
                             .lineLimit(1)
                     }
+                }
+
+                let ep = device.cardDisplayEndpoint(global: settings.networkRoute)
+                HStack(spacing: 5) {
+                    Text(device.usesOpCore ? L("直连", "Direct") : "ADB")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(AppTheme.onCardBackgroundSecond)
+                    Text("·")
+                        .foregroundColor(AppTheme.onCardBackgroundSecond)
+                    if let tag = ep.tag {
+                        let isLan = (tag == L("内", "LAN"))
+                        Text(tag)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(isLan ? .green : .blue)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background((isLan ? Color.green : Color.blue).opacity(0.15))
+                            .cornerRadius(4)
+                    }
+                    Text(ep.address)
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(AppTheme.onCardBackgroundSecond)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
 
                     if device.isCameraRelayEnabled {
                         Image(systemName: "video.fill")
@@ -564,29 +559,6 @@ struct MainView: View {
                         Image(systemName: "mic.fill")
                             .font(.caption2)
                             .foregroundColor(colors.fg)
-                    }
-                }
-
-                let lines = device.cardEndpointLines(global: settings.networkRoute)
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, item in
-                        HStack(spacing: 5) {
-                            if let tag = item.tag {
-                                let isLan = (tag == L("内", "LAN"))
-                                Text(tag)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(isLan ? .green : .blue)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background((isLan ? Color.green : Color.blue).opacity(0.15))
-                                    .cornerRadius(4)
-                            }
-                            Text(item.address)
-                                .font(.caption.monospacedDigit())
-                                .foregroundColor(AppTheme.onCardBackgroundSecond)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
                     }
                 }
             }

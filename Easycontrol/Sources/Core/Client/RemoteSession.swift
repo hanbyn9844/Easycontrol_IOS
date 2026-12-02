@@ -97,6 +97,9 @@ final class RemoteSession: ObservableObject, Identifiable {
 
         if !device.isTempDevice {
             let uuid = device.uuid
+            if let kind = stream.activeEndpoint?.kind {
+                DeviceStore.shared.updateLastRoute(uuid: uuid, route: kind == .lan ? "lan" : "wan")
+            }
             DispatchQueue.global(qos: .utility).async {
                 let brand = stream.readDeviceBrand()
                 if !brand.isEmpty {

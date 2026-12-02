@@ -61,4 +61,12 @@ final class DeviceStore: ObservableObject {
         devices[idx].cachedBrand = normalized
         save()
     }
+
+    func updateLastRoute(uuid: String, route: String) {
+        guard route == "lan" || route == "wan",
+              let idx = devices.firstIndex(where: { $0.uuid == uuid }),
+              devices[idx].lastSuccessfulRoute != route else { return }
+        devices[idx].lastSuccessfulRoute = route
+        save()
+    }
 }

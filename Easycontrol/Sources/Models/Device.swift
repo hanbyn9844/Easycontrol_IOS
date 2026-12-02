@@ -68,6 +68,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
     var customResolutionHeight: Int = 2400
 
     var cachedBrand: String = ""
+    var lastSuccessfulRoute: String = "" // "lan" or "wan"
 
     init(uuid: String = UUID().uuidString, name: String = "") {
         self.uuid = uuid
@@ -95,30 +96,33 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
         }
     }
 
-    func cardEndpointLines(global: GlobalNetworkRoute) -> [(tag: String?, address: String)] {
+    func cardDisplayEndpoint(global: GlobalNetworkRoute) -> (tag: String?, address: String) {
         let strategy = resolvedRouteStrategy(global: global)
         let lanPort = usesOpCore ? lanServerPort : lanAdbPort
         let wanPort = usesOpCore ? serverPort : adbPort
         let lanTag = L("内", "LAN")
         let wanTag = L("外", "WAN")
-        if hasDualNetwork {
-            switch strategy {
-            case .lan:
-                return [(lanTag, "\(trimmedLanAddress):\(lanPort)")]
-            case .wan:
-                return [(wanTag, "\(trimmedWanAddress):\(wanPort)")]
-            case .auto:
-                return [
-                    (lanTag, "\(trimmedLanAddress):\(lanPort)"),
-                    (wanTag, "\(trimmedWanAddress):\(wanPort)")
-                ]
+        let lanText = "\(trimmedLanAddress):\(lanPort)"
+        let wanText = "\(trimmedWanAddress):\(wanPort)"
+
+        switch strategy {
+        case .lan:
+            return hasLan ? (lanTag, lanText) : (nil, L("未配置内网", "No LAN"))
+        case .wan:
+            return hasWan ? (wanTag, wanText) : (nil, L("未配置外网", "No WAN"))
+        case .auto:
+            if hasDualNetwork {
+                if lastSuccessfulRoute == "lan" {
+                    return (lanTag, lanText)
+                }
+                return (wanTag, wanText)
+            } else if hasLan {
+                return (lanTag, lanText)
+            } else if hasWan {
+                return (wanTag, wanText)
             }
-        } else if hasLan {
-            return [(lanTag, "\(trimmedLanAddress):\(lanPort)")]
-        } else if hasWan {
-            return [(nil, "\(trimmedWanAddress):\(wanPort)")]
+            return (nil, L("未配置地址", "No address"))
         }
-        return [(nil, L("未配置地址", "No address"))]
     }
 
     func applyingEndpoint(host: String, serverPort: Int, adbPort: Int, forcedMode: DeviceRouteMode) -> Device {
@@ -301,5 +305,6 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
         customResolutionHeight = try c.decodeIfPresent(Int.self, forKey: .customResolutionHeight) ?? 2400
 
         cachedBrand = try c.decodeIfPresent(String.self, forKey: .cachedBrand) ?? ""
+        lastSuccessfulRoute = try c.decodeIfPresent(String.self, forKey: .lastSuccessfulRoute) ?? ""
     }
 }

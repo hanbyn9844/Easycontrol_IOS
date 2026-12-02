@@ -28,7 +28,6 @@ struct RemoteControlView: View {
 
                     VStack(spacing: 0) {
                         VideoSurfaceView(
-                            displayLayer: session.displayLayer,
                             videoSize: session.videoSize,
                             adaptiveCrop: !session.device.customResolutionOnConnect && session.device.changeResolutionOnRunning,
                             onTouch: { action, pid, x, y, offset in
@@ -39,8 +38,8 @@ struct RemoteControlView: View {
                                     session.updateAdaptiveRatio(Float(size.width / size.height))
                                 }
                             },
-                            onLayerReady: {
-                                session.replayKeyFrameIfNeeded()
+                            onLayerReady: { layer in
+                                session.bindDisplayLayer(layer)
                             }
                         )
 

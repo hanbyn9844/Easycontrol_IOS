@@ -3,12 +3,11 @@ import AVFoundation
 import UIKit
 
 struct VideoSurfaceView: UIViewRepresentable {
-    let displayLayer: AVSampleBufferDisplayLayer
     let videoSize: CGSize
     let adaptiveCrop: Bool
     let onTouch: (UInt8, UInt8, Float, Float, Int32) -> Void
     let onViewportSize: (CGSize) -> Void
-    let onLayerReady: () -> Void
+    let onLayerReady: (AVSampleBufferDisplayLayer) -> Void
 
     func makeUIView(context: Context) -> TouchVideoUIView {
         let view = TouchVideoUIView()
@@ -17,7 +16,6 @@ struct VideoSurfaceView: UIViewRepresentable {
         view.onLayerReady = onLayerReady
         view.videoSize = videoSize
         view.adaptiveCrop = adaptiveCrop
-        view.attach(displayLayer: displayLayer)
         return view
     }
 
@@ -27,7 +25,6 @@ struct VideoSurfaceView: UIViewRepresentable {
         uiView.onTouch = onTouch
         uiView.onViewportSize = onViewportSize
         uiView.onLayerReady = onLayerReady
-        uiView.attach(displayLayer: displayLayer)
         uiView.setNeedsLayout()
     }
 
@@ -37,53 +34,38 @@ struct VideoSurfaceView: UIViewRepresentable {
 }
 
 final class TouchVideoUIView: UIView {
-    private var attachedLayer: AVSampleBufferDisplayLayer?
+    let displayLayer = AVSampleBufferDisplayLayer()
     var videoSize: CGSize = CGSize(width: 1080, height: 2400)
     var adaptiveCrop: Bool = false
     var onTouch: ((UInt8, UInt8, Float, Float, Int32) -> Void)?
     var onViewportSize: ((CGSize) -> Void)?
-    var onLayerReady: (() -> Void)?
+    var onLayerReady: ((AVSampleBufferDisplayLayer) -> Void)?
 
     private var activeTouches: [ObjectIdentifier: (pointerId: UInt8, downTime: TimeInterval, lastPt: CGPoint)] = [:]
     private var lastReportedSize: CGSize = .zero
-    private var hasNotifiedLayerReady = false
-    private var touchDiagCount = 0
+    private var hasBoundToSession = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         backgroundColor = .black
+        displayLayer.videoGravity = .resizeAspect
+        layer.insertSublayer(displayLayer, at: 0)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func attach(displayLayer: AVSampleBufferDisplayLayer) {
-        if attachedLayer !== displayLayer || displayLayer.superlayer !== layer {
-            attachedLayer?.removeFromSuperlayer()
-            displayLayer.frame = videoFrameInBounds()
-            displayLayer.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
-            layer.insertSublayer(displayLayer, at: 0)
-            attachedLayer = displayLayer
-            touchDiagCount = 0
-            AppLogger.log("VideoUI", "attach crop=\(adaptiveCrop) bounds=\(Int(bounds.width))x\(Int(bounds.height))")
-            if bounds.width > 0 && bounds.height > 0 {
-                onLayerReady?()
-            }
-        }
-    }
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil && bounds.width > 0 && bounds.height > 0 {
-            onLayerReady?()
-        }
+        bindLayerIfReady()
     }
 
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil {
+            hasBoundToSession = false
             cancelAllTouches()
         }
     }
@@ -97,20 +79,24 @@ final class TouchVideoUIView: UIView {
         }
     }
 
+    private func bindLayerIfReady() {
+        guard window != nil, bounds.width > 0, bounds.height > 0, !hasBoundToSession else { return }
+        hasBoundToSession = true
+        AppLogger.log("VideoUI", "bind layer bounds=\(Int(bounds.width))x\(Int(bounds.height))")
+        onLayerReady?(displayLayer)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let rect = videoFrameInBounds()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        attachedLayer?.frame = rect
-        attachedLayer?.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
+        displayLayer.frame = rect
+        displayLayer.videoGravity = adaptiveCrop ? .resizeAspectFill : .resizeAspect
         CATransaction.commit()
 
         if bounds.width > 0 && bounds.height > 0 {
-            if !hasNotifiedLayerReady {
-                hasNotifiedLayerReady = true
-                onLayerReady?()
-            }
+            bindLayerIfReady()
             if bounds.size != lastReportedSize {
                 lastReportedSize = bounds.size
                 onViewportSize?(bounds.size)
@@ -163,10 +149,6 @@ final class TouchVideoUIView: UIView {
             let now = touch.timestamp
             activeTouches[key] = (pid, now, loc)
             let norm = normalizedPoint(for: touch)
-            if touchDiagCount < 6 {
-                touchDiagCount += 1
-                AppLogger.log("Touch", "UI Down #\(touchDiagCount) pid=\(pid) norm=(\(String(format: "%.2f", norm.x)),\(String(format: "%.2f", norm.y))) bounds=\(Int(bounds.width))x\(Int(bounds.height))")
-            }
             onTouch?(ControlPacket.actionDown, pid, Float(norm.x), Float(norm.y), 0)
         }
     }
@@ -201,9 +183,6 @@ final class TouchVideoUIView: UIView {
             guard let info = activeTouches.removeValue(forKey: key) else { continue }
             let offsetMs = Int32(max(0, (touch.timestamp - info.downTime) * 1000))
             let norm = normalizedPoint(for: touch)
-            if touchDiagCount <= 6 {
-                AppLogger.log("Touch", "UI Up pid=\(info.pointerId) norm=(\(String(format: "%.2f", norm.x)),\(String(format: "%.2f", norm.y)))")
-            }
             onTouch?(ControlPacket.actionUp, info.pointerId, Float(norm.x), Float(norm.y), offsetMs)
         }
     }

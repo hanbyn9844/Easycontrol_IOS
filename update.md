@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.38 (2026-12-02)
+- **彻底解决窗口 ↔ 全屏来回切换后画面卡死不动问题**（[VideoSurfaceView.swift](Easycontrol/Sources/Views/VideoSurfaceView.swift)、[VideoDecoder.swift](Easycontrol/Sources/Core/Media/VideoDecoder.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)）：
+  - **定位根因**：此前由日志确认触控实际已送达被控端（有点击声音），真正卡死的是渲染层——同一个 `AVSampleBufferDisplayLayer` 在主窗口和小窗/全屏弹窗（`fullScreenCover` 独立 `UIWindow`）之间跨窗口迁移父图层时，会断开 CoreAnimation 渲染服务导致后续帧静默冻结；
+  - **修复方案**：改为每个 `TouchVideoUIView` 永久持有各自独立的 `AVSampleBufferDisplayLayer`（永不跨窗口迁移），`VideoDecoder` 新增当前 GOP 帧缓存与 `attachDisplayLayer(_:)`：窗口与全屏切换时直接把解码输出切换并冲刷到新视图自己的渲染图层，无缝重放最近一个关键帧以来的序列，画面零卡顿、自由来回切换均流畅实时刷新。
+
 ## v1.0.37 (2026-12-02)
 - **收紧全屏悬浮球手势作用域 & 补充触控事件诊断日志**：
   - 将 [RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift) 悬浮球 `.highPriorityGesture(DragGesture(minimumDistance: 0))` 移到 `.position(...)` 之前，确保手势识别区严格限定在悬浮球本身而不扩及整屏容器；

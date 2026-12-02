@@ -29,7 +29,7 @@ final class RemoteSession: ObservableObject, Identifiable {
         return device.name
     }
 
-    let displayLayer = AVSampleBufferDisplayLayer()
+    private(set) var displayLayer = AVSampleBufferDisplayLayer()
 
     private var stream: ClientStream?
     private var videoDecoder: VideoDecoder?
@@ -233,8 +233,13 @@ final class RemoteSession: ObservableObject, Identifiable {
                     }
                 }
                 Task { @MainActor [weak self] in
-                    self?.videoDecoder = decoder
-                    decoder.replayLastKeyFrame()
+                    guard let self else { return }
+                    self.videoDecoder = decoder
+                    if decoder.displayLayer !== self.displayLayer {
+                        decoder.attachDisplayLayer(self.displayLayer)
+                    } else {
+                        decoder.replayLastKeyFrame()
+                    }
                 }
 
                 var frameIdx = 0
@@ -391,7 +396,14 @@ final class RemoteSession: ObservableObject, Identifiable {
     func sendBack() { sendKey(ControlPacket.keycodeBack) }
     func sendHome() { sendKey(ControlPacket.keycodeHome) }
     func sendSwitch() { sendKey(ControlPacket.keycodeAppSwitch) }
-    func replayKeyFrameIfNeeded() { videoDecoder?.replayLastKeyFrame() }
+    func bindDisplayLayer(_ layer: AVSampleBufferDisplayLayer) {
+        guard displayLayer !== layer else {
+            videoDecoder?.replayLastKeyFrame()
+            return
+        }
+        displayLayer = layer
+        videoDecoder?.attachDisplayLayer(layer)
+    }
 
     func updateAdaptiveRatio(_ ratio: Float) {
         guard ratio > 0 else { return }

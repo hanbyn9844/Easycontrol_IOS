@@ -4,7 +4,7 @@ import CoreMedia
 import VideoToolbox
 
 final class VideoDecoder: @unchecked Sendable {
-    private let displayLayer: AVSampleBufferDisplayLayer
+    private(set) var displayLayer: AVSampleBufferDisplayLayer
     private let useH265: Bool
     private var formatDescription: CMVideoFormatDescription?
     private let decodeQueue = DispatchQueue(label: "easycontrol.video.decode", qos: .userInteractive)
@@ -13,6 +13,7 @@ final class VideoDecoder: @unchecked Sendable {
     private var pps: Data?
     private var vps: Data?
     private var lastKeyFrameNALUs: [Data]?
+    private var gopBuffer: [(nalus: [Data], formatDescription: CMVideoFormatDescription, isKeyFrame: Bool)] = []
     private var hasDisplayedAnyFrame = false
     private var onFirstFrame: (@Sendable () -> Void)?
     private let queueLock = NSLock()
@@ -102,6 +103,11 @@ final class VideoDecoder: @unchecked Sendable {
             guard !videoNALUs.isEmpty, let fmt = self.formatDescription else { return }
             if isKeyFrame || self.lastKeyFrameNALUs == nil {
                 self.lastKeyFrameNALUs = videoNALUs
+                self.gopBuffer = [(videoNALUs, fmt, isKeyFrame)]
+            } else if self.gopBuffer.isEmpty {
+                self.gopBuffer = [(videoNALUs, fmt, false)]
+            } else if self.gopBuffer.count < 900 {
+                self.gopBuffer.append((videoNALUs, fmt, false))
             }
             if self.decodedCount < 10 || isKeyFrame {
                 AppLogger.log("VideoDec", "Will enqueue #\(self.decodedCount + 1) nalus=\(videoNALUs.count) key=\(isKeyFrame)")
@@ -110,10 +116,34 @@ final class VideoDecoder: @unchecked Sendable {
         }
     }
 
+    func attachDisplayLayer(_ newLayer: AVSampleBufferDisplayLayer) {
+        decodeQueue.async { [weak self] in
+            guard let self else { return }
+            let snapshot = self.gopBuffer
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.displayLayer = newLayer
+                newLayer.sampleBufferRenderer.flush(removingDisplayedImage: false)
+                AppLogger.log("VideoDec", "Switched displayLayer gopFrames=\(snapshot.count)")
+            }
+            guard !snapshot.isEmpty else { return }
+            for (idx, item) in snapshot.enumerated() {
+                self.enqueueNALUs(item.nalus, formatDescription: item.formatDescription, isKeyFrame: item.isKeyFrame, forceFlushFirst: idx == 0)
+            }
+        }
+    }
+
     func replayLastKeyFrame() {
         decodeQueue.async { [weak self] in
-            guard let self, let fmt = self.formatDescription, let nalus = self.lastKeyFrameNALUs else { return }
-            self.enqueueNALUs(nalus, formatDescription: fmt, isKeyFrame: true, forceFlushFirst: true)
+            guard let self else { return }
+            let snapshot = self.gopBuffer
+            if !snapshot.isEmpty {
+                for (idx, item) in snapshot.enumerated() {
+                    self.enqueueNALUs(item.nalus, formatDescription: item.formatDescription, isKeyFrame: item.isKeyFrame, forceFlushFirst: idx == 0)
+                }
+            } else if let fmt = self.formatDescription, let nalus = self.lastKeyFrameNALUs {
+                self.enqueueNALUs(nalus, formatDescription: fmt, isKeyFrame: true, forceFlushFirst: true)
+            }
         }
     }
 
@@ -288,6 +318,8 @@ final class VideoDecoder: @unchecked Sendable {
 
     func release() {
         decodeQueue.async { [weak self] in
+            self?.gopBuffer.removeAll()
+            self?.lastKeyFrameNALUs = nil
             DispatchQueue.main.async {
                 self?.displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true)
             }

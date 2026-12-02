@@ -142,7 +142,6 @@ private struct FloatingSessionWindow: View {
                 Color.black
 
                 VideoSurfaceView(
-                    displayLayer: session.displayLayer,
                     videoSize: session.videoSize,
                     adaptiveCrop: false,
                     onTouch: { action, pid, x, y, offset in
@@ -150,8 +149,8 @@ private struct FloatingSessionWindow: View {
                         session.sendTouch(action: action, pointerId: pid, x: x, y: y, offsetTime: offset)
                     },
                     onViewportSize: { _ in },
-                    onLayerReady: {
-                        session.replayKeyFrameIfNeeded()
+                    onLayerReady: { layer in
+                        session.bindDisplayLayer(layer)
                     }
                 )
                 .opacity(session.isVideoReady && session.errorMessage == nil ? 1 : 0)

@@ -25,7 +25,6 @@ struct MainView: View {
     @State private var swipeDragUuid: String?
     @State private var swipeDeltaX: CGFloat = 0
     @State private var triggeredDeepSwipeHaptic = false
-    @State private var deepSwipeHapticCount = 0
     @State private var pendingDeleteDevice: Device?
 
     @State private var showSettings = false
@@ -148,7 +147,6 @@ struct MainView: View {
             }
             .animation(.spring(response: 0.24, dampingFraction: 0.84), value: actionMenuDevice?.uuid)
         }
-        .sensoryFeedback(.impact(weight: .heavy, intensity: 1.0), trigger: deepSwipeHapticCount)
         .onAppear {
             if !didAutoStart {
                 didAutoStart = true
@@ -439,12 +437,13 @@ struct MainView: View {
                                 }
                                 swipeDragUuid = device.uuid
                                 triggeredDeepSwipeHaptic = false
+                                HapticFeedback.shared.prepare()
                             }
                             swipeDeltaX = value.translation.width
                             let projected = restX + value.translation.width
                             if projected < -105 && !triggeredDeepSwipeHaptic {
                                 triggeredDeepSwipeHaptic = true
-                                deepSwipeHapticCount += 1
+                                HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.7, style: .heavy)
                             } else if projected >= -105 {
                                 triggeredDeepSwipeHaptic = false
                             }
@@ -497,7 +496,7 @@ struct MainView: View {
                     }
                     dragSwapAdjustment += step
                     dragOffsetY = windowY - dragStartWindowY - dragSwapAdjustment
-                    UISelectionFeedbackGenerator().selectionChanged()
+                    HapticFeedback.shared.selection()
                 }
             }
         } else if rawOffset < 0, idx - 1 >= 0 {
@@ -510,7 +509,7 @@ struct MainView: View {
                     }
                     dragSwapAdjustment -= step
                     dragOffsetY = windowY - dragStartWindowY - dragSwapAdjustment
-                    UISelectionFeedbackGenerator().selectionChanged()
+                    HapticFeedback.shared.selection()
                 }
             }
         }
@@ -624,7 +623,7 @@ struct MainView: View {
                             withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
                                 openSwipeUuid = nil
                             }
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            HapticFeedback.shared.impact(intensity: 0.75, sharpness: 0.55, style: .medium)
                             dragStartWindowY = windowY
                             dragSwapAdjustment = 0
                             dragOffsetY = 0
@@ -670,7 +669,7 @@ struct MainView: View {
                         }
                         return
                     }
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    HapticFeedback.shared.impact(intensity: 0.75, sharpness: 0.55, style: .medium)
                     actionMenuAnchor = globalPt
                     actionMenuDevice = device
                 }

@@ -1,5 +1,9 @@
 # 更新记录 (Changelog)
 
+## v1.0.27 (2026-12-02)
+- **接入 CoreHaptics 底层触感引擎修复左滑与拖动无振动问题**：
+  - 新增 [HapticFeedback.swift](Easycontrol/Sources/Models/HapticFeedback.swift)，在滑动/长按手势开始时提前预热 `CHHapticEngine`，达到左滑深拉 `-105pt` 阈值、长按弹窗及拖动换位时直接通过 `CoreHaptics` 瞬态触感事件触发振动，并在不支持或受限时回退至绑定当前 `UIWindow` 的 `UIImpactFeedbackGenerator(style:view:)`。
+
 ## v1.0.26 (2026-12-02)
 - **彻底修复 ADB 流读取超 64KB 时的 `Data.subdata` 越界闪崩**（小米 `206` 连接崩溃根因）：
   - 在 [AdbClient.swift](Easycontrol/Sources/Core/Network/AdbClient.swift) 的 `AdbStream.readExact` 中，原先 `buffer.removeFirst(readOffset)` 会使 `Data.startIndex` 向前偏移且不归零，导致下一帧调用 `buffer.subdata(in: 0..<4)` 时因下标小于 `startIndex` 触发 Swift 运行时 `SIGTRAP` 崩溃；

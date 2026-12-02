@@ -39,6 +39,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     private var keepAliveTimer: Timer?
     private var lastClipboardText: String = ""
     private var pendingViewportRatio: Float?
+    private var downPointerIds: Set<UInt8> = []
     private nonisolated(unsafe) var isClosed = false
     private let sendQueue = DispatchQueue(label: "easycontrol.session.send", qos: .userInteractive)
 
@@ -309,7 +310,21 @@ final class RemoteSession: ObservableObject, Identifiable {
     }
 
     func sendTouch(action: UInt8, pointerId: UInt8, x: Float, y: Float, offsetTime: Int32) {
+        if action == ControlPacket.actionDown {
+            downPointerIds.insert(pointerId)
+        } else if action == ControlPacket.actionUp {
+            downPointerIds.remove(pointerId)
+        }
         sendPacket(ControlPacket.touchEvent(action: action, pointerId: pointerId, x: x, y: y, offsetTime: offsetTime))
+    }
+
+    func releaseAllPointers() {
+        guard !downPointerIds.isEmpty else { return }
+        let ids = Array(downPointerIds)
+        downPointerIds.removeAll()
+        for pid in ids {
+            sendPacket(ControlPacket.touchEvent(action: ControlPacket.actionUp, pointerId: pid, x: 0.5, y: 0.5, offsetTime: 10))
+        }
     }
 
     func sendKey(_ keycode: Int32, meta: Int32 = 0) {

@@ -98,13 +98,17 @@ private struct FloatingSessionWindow: View {
 
                 Menu {
                     Button {
-                        sessionManager.maximizeSession(uuid: session.id)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                            sessionManager.maximizeSession(uuid: session.id)
+                        }
                     } label: {
                         Label(L("全屏显示", "Fullscreen"), systemImage: "square")
                     }
 
                     Button {
-                        sessionManager.minimizeWindow(uuid: session.id)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            sessionManager.minimizeWindow(uuid: session.id)
+                        }
                     } label: {
                         Label(L("最小化", "Minimize"), systemImage: "minus")
                     }
@@ -112,7 +116,9 @@ private struct FloatingSessionWindow: View {
                     Divider()
 
                     Button(role: .destructive) {
-                        session.close(userInitiated: true)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            session.close(userInitiated: true)
+                        }
                     } label: {
                         Label(L("断开连接", "Disconnect"), systemImage: "xmark.circle")
                     }

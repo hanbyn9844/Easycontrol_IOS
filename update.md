@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.36 (2026-12-02)
+- **修复窗口模式切换至全屏模式后触摸失效问题**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)、[VideoSurfaceView.swift](Easycontrol/Sources/Views/VideoSurfaceView.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift)）：
+  - 在小窗 `···` 菜单触发全屏/最小化/关闭前留出 `0.12~0.14s` 菜单收起缓冲，避免 iOS `UIMenu` 销毁动画与 `fullScreenCover` 弹窗动画并发导致新窗口触控响应链路卡死；
+  - 新增 `VideoSurfaceView.dismantleUIView`、`willMove(toWindow: nil)` 与 `RemoteSession.releaseAllPointers()`，切窗/退窗前主动释放所有未抬起的触控指针，防止安卓端残留按下状态锁死触屏。
+
 ## v1.0.35 (2026-12-02)
 - **小窗最小化按原状态恢复 + 记忆窗口尺寸**（[SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)）：
   - 从小窗菜单最小化到顶部胶囊栏后，再次点击胶囊恢复时自动恢复回悬浮小窗模式（从全屏最小化则仍恢复回全屏，小窗菜单「全屏显示」可随时切入全屏）；

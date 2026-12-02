@@ -30,6 +30,10 @@ struct VideoSurfaceView: UIViewRepresentable {
         uiView.attach(displayLayer: displayLayer)
         uiView.setNeedsLayout()
     }
+
+    static func dismantleUIView(_ uiView: TouchVideoUIView, coordinator: ()) {
+        uiView.cancelAllTouches()
+    }
 }
 
 final class TouchVideoUIView: UIView {
@@ -71,6 +75,22 @@ final class TouchVideoUIView: UIView {
         super.didMoveToWindow()
         if window != nil && bounds.width > 0 && bounds.height > 0 {
             onLayerReady?()
+        }
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            cancelAllTouches()
+        }
+    }
+
+    func cancelAllTouches() {
+        guard !activeTouches.isEmpty else { return }
+        let pending = activeTouches
+        activeTouches.removeAll()
+        for (_, info) in pending {
+            onTouch?(ControlPacket.actionUp, info.pointerId, 0.5, 0.5, 10)
         }
     }
 

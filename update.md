@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.34 (2026-12-02)
+- **小窗极简标题菜单 & 外缘微透缩放弯弧优化**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)）：
+  - 将原先并排的「最小化 / 全屏 / 断开」三个小按钮收起为右上角单个 `···` 原生玻璃菜单，彻底防止缩到最小时误触并释放更多设备名称展示空间；
+  - 将左右下角缩放弯弧外移至窗体外缘（不再遮挡被控端底部导航栏），并调整顶部小白条与弯弧线宽为更纤细、透明度更高的质感。
+
 ## v1.0.33 (2026-12-02)
 - **修复窗口最小化无响应问题**：
   - 修复 [SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift) 修改子会话 `isWindowed / isMinimized` 状态时未触发 `objectWillChange.send()` 导致顶部最小化胶囊栏与悬浮窗列表不刷新的 Bug，并将拖动手势限制在标题抓手区避免拦截右上角按钮点击。

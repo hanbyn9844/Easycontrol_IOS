@@ -56,14 +56,14 @@ private struct FloatingSessionWindow: View {
         let curY = min(max(8, origin.y + dragDelta.height), max(8, containerSize.height - totalH - 8))
 
         VStack(spacing: 0) {
-            // Top iOS-style Grabber Pill + Compact Header
-            VStack(spacing: 3) {
-                Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.68))
-                    .frame(width: 30, height: 3.5)
-                    .padding(.top, 5)
+            // Top Outer-Edge Grabber + Title + Collapsed Menu
+            ZStack(alignment: .trailing) {
+                VStack(spacing: 2) {
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(0.45))
+                        .frame(width: 28, height: 2.5)
+                        .padding(.top, 3)
 
-                HStack(spacing: 4) {
                     HStack(spacing: 5) {
                         Circle()
                             .fill(session.isConnected ? Color.green : (session.errorMessage != nil ? Color.red : Color.orange))
@@ -75,61 +75,57 @@ private struct FloatingSessionWindow: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
 
-                        Spacer(minLength: 2)
+                        Spacer(minLength: 28)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 3, coordinateSpace: .named("mainRoot"))
-                            .onChanged { value in
-                                sessionManager.bringWindowToFront(uuid: session.id)
-                                dragDelta = value.translation
-                            }
-                            .onEnded { value in
-                                let nextX = min(max(6, origin.x + value.translation.width), max(6, containerSize.width - displayW - 6))
-                                let nextY = min(max(8, origin.y + value.translation.height), max(8, containerSize.height - totalH - 8))
-                                origin = CGPoint(x: nextX, y: nextY)
-                                dragDelta = .zero
-                            }
-                    )
-
-                    HStack(spacing: 2) {
-                        Button {
-                            sessionManager.minimizeWindow(uuid: session.id)
-                        } label: {
-                            Image(systemName: "minus")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.white.opacity(0.9))
-                                .frame(width: 20, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            sessionManager.restoreSession(uuid: session.id)
-                        } label: {
-                            Image(systemName: "square")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.white.opacity(0.92))
-                                .frame(width: 20, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            session.close(userInitiated: true)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.white.opacity(0.9))
-                                .frame(width: 20, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    .padding(.horizontal, 9)
+                    .padding(.bottom, 3)
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 3, coordinateSpace: .named("mainRoot"))
+                        .onChanged { value in
+                            sessionManager.bringWindowToFront(uuid: session.id)
+                            dragDelta = value.translation
+                        }
+                        .onEnded { value in
+                            let nextX = min(max(6, origin.x + value.translation.width), max(6, containerSize.width - displayW - 6))
+                            let nextY = min(max(8, origin.y + value.translation.height), max(8, containerSize.height - totalH - 8))
+                            origin = CGPoint(x: nextX, y: nextY)
+                            dragDelta = .zero
+                        }
+                )
+
+                Menu {
+                    Button {
+                        sessionManager.restoreSession(uuid: session.id)
+                    } label: {
+                        Label(L("全屏显示", "Fullscreen"), systemImage: "square")
+                    }
+
+                    Button {
+                        sessionManager.minimizeWindow(uuid: session.id)
+                    } label: {
+                        Label(L("最小化", "Minimize"), systemImage: "minus")
+                    }
+
+                    Divider()
+
+                    Button(role: .destructive) {
+                        session.close(userInitiated: true)
+                    } label: {
+                        Label(L("断开连接", "Disconnect"), systemImage: "xmark.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.88))
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 5)
+                .padding(.top, 5)
             }
             .frame(height: titleBarHeight)
             .background(.ultraThinMaterial)
@@ -225,9 +221,11 @@ private struct FloatingSessionWindow: View {
         )
         .overlay(alignment: .bottomLeading) {
             bottomLeftResizeHandle(aspect: aspect, minW: minW, maxW: maxW, currentW: displayW)
+                .offset(x: -5, y: 5)
         }
         .overlay(alignment: .bottomTrailing) {
             bottomRightResizeHandle(aspect: aspect, minW: minW, maxW: maxW)
+                .offset(x: 5, y: 5)
         }
         .shadow(color: .black.opacity(0.36), radius: 18, y: 8)
         .position(x: curX + displayW / 2, y: curY + totalH / 2)
@@ -260,11 +258,10 @@ private struct FloatingSessionWindow: View {
 
     private func bottomRightResizeHandle(aspect: CGFloat, minW: CGFloat, maxW: CGFloat) -> some View {
         CurvedCornerGrip(isLeading: false)
-            .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
-            .shadow(color: .black.opacity(0.55), radius: 2)
-            .frame(width: 20, height: 20)
-            .padding(3)
-            .frame(width: 34, height: 34, alignment: .bottomTrailing)
+            .stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+            .shadow(color: .black.opacity(0.45), radius: 2)
+            .frame(width: 22, height: 22)
+            .frame(width: 38, height: 38, alignment: .bottomTrailing)
             .contentShape(Rectangle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("mainRoot"))
@@ -287,11 +284,10 @@ private struct FloatingSessionWindow: View {
 
     private func bottomLeftResizeHandle(aspect: CGFloat, minW: CGFloat, maxW: CGFloat, currentW: CGFloat) -> some View {
         CurvedCornerGrip(isLeading: true)
-            .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
-            .shadow(color: .black.opacity(0.55), radius: 2)
-            .frame(width: 20, height: 20)
-            .padding(3)
-            .frame(width: 34, height: 34, alignment: .bottomLeading)
+            .stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+            .shadow(color: .black.opacity(0.45), radius: 2)
+            .frame(width: 22, height: 22)
+            .frame(width: 38, height: 38, alignment: .bottomLeading)
             .contentShape(Rectangle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("mainRoot"))

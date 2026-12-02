@@ -481,7 +481,7 @@ struct MainView: View {
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
                                 if projected <= directDeleteThreshold {
                                     openSwipeUuid = nil
-                                    store.delete(uuid: device.uuid)
+                                    store.delete(device)
                                 } else if projected < confirmThreshold {
                                     openSwipeUuid = nil
                                     pendingDeleteDevice = device

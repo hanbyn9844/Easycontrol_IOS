@@ -1,5 +1,16 @@
 # 更新记录 (Changelog)
 
+## v1.0.32 (2026-12-02)
+- **新增 VMOS 风格「应用内多窗口 / 自由缩放小窗」模式**：
+  - 新增 [FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift) 与 [SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift) 窗口化调度，支持多台设备或分离应用同屏多窗悬浮运行；
+  - 支持拖拽标题栏自由移动位置、双指捏合或拖拽右下角把手**任意比例放大缩小窗口**、点击窗口自动置顶层级，窗口内支持直接触控与可选底栏三键，并可随时一键全屏 / 收起 / 断开；
+  - 在 [DeviceDetailView.swift](Easycontrol/Sources/Views/DeviceDetailView.swift) 机器设置中新增「窗口模式启动」开关，在全屏浮窗菜单中也加入「窗口模式」快捷入口。
+- **浮窗菜单分组重构与视觉美化**：
+  - 将 [RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift) 浮窗菜单按「视图与窗口」「设备控制」「分离当前应用投屏」「断开连接」整齐分组，彻底消除孤立按钮留白。
+- **修复实时键盘重复输入（`22` 变 `2222`）并升级为键盘吸附输入栏**：
+  - 修复 [RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift) 中 `forceKeyEvents` 模式下发送完按键后又落入剪贴板粘贴导致字符双倍输入的 Bug；
+  - 将输入控制由占满半屏的独立弹窗改为直接吸附在 iPhone 键盘顶部的紧凑液态玻璃输入栏，无多余黑色留白且不遮挡被控端上半屏画面。
+
 ## v1.0.31 (2026-12-02)
 - **主题模式同步生效全界面与设置页**：
   - 在 [MainView.swift](Easycontrol/Sources/Views/MainView.swift)、[SettingsView.swift](Easycontrol/Sources/Views/SettingsView.swift) 与 [RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift) 的所有弹窗/设置页补充 `.preferredColorScheme`，并在 [AppSettings.swift](Easycontrol/Sources/Models/AppSettings.swift) 中递归同步窗口与所有弹出视图控制器的 `overrideUserInterfaceStyle`，解决切换主题后设置页仍保持暗色的问题。

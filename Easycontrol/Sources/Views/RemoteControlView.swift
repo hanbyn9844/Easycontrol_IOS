@@ -21,123 +21,127 @@ struct RemoteControlView: View {
     @State private var hasInitializedMorePos = false
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color.black.ignoresSafeArea()
+        ZStack {
+            GeometryReader { geo in
+                ZStack {
+                    Color.black.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    VideoSurfaceView(
-                        displayLayer: session.displayLayer,
-                        videoSize: session.videoSize,
-                        adaptiveCrop: !session.device.customResolutionOnConnect && session.device.changeResolutionOnRunning,
-                        onTouch: { action, pid, x, y, offset in
-                            session.sendTouch(action: action, pointerId: pid, x: x, y: y, offsetTime: offset)
-                        },
-                        onViewportSize: { size in
-                            if size.height > 0 {
-                                session.updateAdaptiveRatio(Float(size.width / size.height))
+                    VStack(spacing: 0) {
+                        VideoSurfaceView(
+                            displayLayer: session.displayLayer,
+                            videoSize: session.videoSize,
+                            adaptiveCrop: !session.device.customResolutionOnConnect && session.device.changeResolutionOnRunning,
+                            onTouch: { action, pid, x, y, offset in
+                                session.sendTouch(action: action, pointerId: pid, x: x, y: y, offsetTime: offset)
+                            },
+                            onViewportSize: { size in
+                                if size.height > 0 {
+                                    session.updateAdaptiveRatio(Float(size.width / size.height))
+                                }
+                            },
+                            onLayerReady: {
+                                session.replayKeyFrameIfNeeded()
                             }
-                        },
-                        onLayerReady: {
-                            session.replayKeyFrameIfNeeded()
+                        )
+
+                        if session.showNavBar {
+                            navBar
                         }
-                    )
-
-                    if session.showNavBar {
-                        navBar
                     }
-                }
-                .ignoresSafeArea(edges: session.showNavBar ? [.top, .horizontal] : .all)
-                .opacity(session.isVideoReady ? 1 : 0)
-                .animation(.easeOut(duration: 0.28), value: session.isVideoReady)
+                    .ignoresSafeArea(edges: session.showNavBar ? [.top, .horizontal] : .all)
+                    .opacity(session.isVideoReady ? 1 : 0)
+                    .animation(.easeOut(duration: 0.28), value: session.isVideoReady)
 
-                // Draggable floating ball (morphs into translucent rounded vertical pill when docked at edge)
-                if session.isConnected && session.isVideoReady {
-                    moreFloatingButton(in: geo.size)
-                        .transition(.opacity)
-                }
+                    // Draggable floating ball (morphs into translucent rounded vertical pill when docked at edge)
+                    if session.isConnected && session.isVideoReady && !showInputSheet {
+                        moreFloatingButton(in: geo.size)
+                            .transition(.opacity)
+                    }
 
-                // More Menu Drawer
-                if showMoreMenu {
-                    Color.black.opacity(0.45)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                                showMoreMenu = false
+                    // More Menu Drawer
+                    if showMoreMenu {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                                    showMoreMenu = false
+                                }
                             }
+
+                        moreMenuCard
+                            .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    }
+
+                    // Connecting / Preparing Video Overlay
+                    if (session.isConnecting || (session.isConnected && !session.isVideoReady)) && session.errorMessage == nil {
+                        connectingOverlay
+                            .transition(.opacity)
+                    }
+
+                    // Error Overlay
+                    if let err = session.errorMessage {
+                        errorOverlay(err)
+                    }
+
+                    // Toast Banner
+                    if let toast = session.toastMessage {
+                        VStack {
+                            Text(toast)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 9)
+                                .glassEffect(.regular, in: .capsule)
+                                .environment(\.colorScheme, .dark)
+                                .padding(.top, 52)
+                            Spacer()
                         }
-
-                    moreMenuCard
-                        .transition(.scale(scale: 0.92).combined(with: .opacity))
-                }
-
-                // Connecting / Preparing Video Overlay
-                if (session.isConnecting || (session.isConnected && !session.isVideoReady)) && session.errorMessage == nil {
-                    connectingOverlay
                         .transition(.opacity)
-                }
-
-                // Error Overlay
-                if let err = session.errorMessage {
-                    errorOverlay(err)
-                }
-
-                // Toast Banner
-                if let toast = session.toastMessage {
-                    VStack {
-                        Text(toast)
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .glassEffect(.regular, in: .capsule)
-                            .environment(\.colorScheme, .dark)
-                            .padding(.top, 52)
-                        Spacer()
                     }
-                    .transition(.opacity)
                 }
-            }
-            .coordinateSpace(name: "remoteRoot")
-            .animation(.easeOut(duration: 0.25), value: session.isVideoReady)
-            .onAppear {
-                if !hasInitializedMorePos {
-                    hasInitializedMorePos = true
-                    let key = "more_btn_\(session.device.uuid)"
-                    let savedX = UserDefaults.standard.object(forKey: "\(key)_x") as? Double
-                    let savedY = UserDefaults.standard.object(forKey: "\(key)_y") as? Double
-                    let savedEdge = UserDefaults.standard.object(forKey: "\(key)_edge") as? Int ?? 1
-                    moreEdge = savedEdge
-                    let y = (savedY ?? 0) > 0 ? min(max(60, CGFloat(savedY!) * geo.size.height), geo.size.height - 80) : geo.size.height * 0.45
-                    let x: CGFloat
-                    if savedEdge == -1 {
-                        x = 7
-                    } else if savedEdge == 1 {
-                        x = max(7, geo.size.width - 7)
-                    } else if let savedX, savedX > 0 {
-                        x = min(max(22, CGFloat(savedX) * geo.size.width), max(22, geo.size.width - 22))
-                    } else {
-                        x = max(7, geo.size.width - 7)
+                .coordinateSpace(name: "remoteRoot")
+                .animation(.easeOut(duration: 0.25), value: session.isVideoReady)
+                .onAppear {
+                    if !hasInitializedMorePos {
+                        hasInitializedMorePos = true
+                        let key = "more_btn_\(session.device.uuid)"
+                        let savedX = UserDefaults.standard.object(forKey: "\(key)_x") as? Double
+                        let savedY = UserDefaults.standard.object(forKey: "\(key)_y") as? Double
+                        let savedEdge = UserDefaults.standard.object(forKey: "\(key)_edge") as? Int ?? 1
+                        moreEdge = savedEdge
+                        let y = (savedY ?? 0) > 0 ? min(max(60, CGFloat(savedY!) * geo.size.height), geo.size.height - 80) : geo.size.height * 0.45
+                        let x: CGFloat
+                        if savedEdge == -1 {
+                            x = 7
+                        } else if savedEdge == 1 {
+                            x = max(7, geo.size.width - 7)
+                        } else if let savedX, savedX > 0 {
+                            x = min(max(22, CGFloat(savedX) * geo.size.width), max(22, geo.size.width - 22))
+                        } else {
+                            x = max(7, geo.size.width - 7)
+                        }
+                        morePos = CGPoint(x: x, y: y)
                     }
-                    morePos = CGPoint(x: x, y: y)
+                    applyControlOrientation()
                 }
-                applyControlOrientation()
+                .onDisappear {
+                    OrientationManager.shared.apply(mask: .allButUpsideDown)
+                }
+                .onChange(of: settings.autoRotate) { _, _ in
+                    applyControlOrientation()
+                }
+                .onChange(of: session.videoSize) { _, _ in
+                    applyControlOrientation()
+                }
             }
-            .onDisappear {
-                OrientationManager.shared.apply(mask: .allButUpsideDown)
-            }
-            .onChange(of: settings.autoRotate) { _, _ in
-                applyControlOrientation()
-            }
-            .onChange(of: session.videoSize) { _, _ in
-                applyControlOrientation()
+            .ignoresSafeArea(.keyboard)
+
+            if showInputSheet {
+                dockedInputOverlay
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .statusBarHidden(true)
-        .sheet(isPresented: $showInputSheet) {
-            inputTextSheet
-                .preferredColorScheme(settings.themeMode.colorScheme)
-        }
         .sheet(isPresented: $showLogSheet) {
             DiagnosticLogView()
                 .preferredColorScheme(settings.themeMode.colorScheme)
@@ -345,63 +349,90 @@ struct RemoteControlView: View {
                 }
             }
 
-            GlassEffectContainer(spacing: 12) {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    if session.device.startApp.isEmpty {
-                        menuTile(icon: "rectangle.on.rectangle", title: L("分离投屏", "App Cast")) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L("视图与窗口", "Display & Window"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(.white.opacity(0.58))
+                    .padding(.leading, 4)
+
+                GlassEffectContainer(spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        menuTile(icon: "macwindow", title: L("窗口模式", "Window")) {
                             showMoreMenu = false
-                            session.openFocusedAppSession()
+                            SessionManager.shared.moveActiveToWindow()
+                        }
+                        menuTile(icon: "pip.enter", title: L("最小化", "Minimize")) {
+                            showMoreMenu = false
+                            SessionManager.shared.minimizeActiveSession()
+                        }
+                        menuTile(
+                            icon: settings.autoRotate ? "arrow.triangle.2.circlepath" : "lock.rotation",
+                            title: L("随屏旋转", "Auto-Rotate"),
+                            glassTint: settings.autoRotate ? Color.blue.opacity(0.65) : nil
+                        ) {
+                            settings.autoRotate.toggle()
+                        }
+                        menuTile(
+                            icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled",
+                            title: L("导航栏", "Nav Bar"),
+                            glassTint: session.showNavBar ? Color.blue.opacity(0.65) : nil
+                        ) {
+                            session.showNavBar.toggle()
                         }
                     }
-                    menuTile(icon: "pip.enter", title: L("最小化", "Minimize")) {
-                        showMoreMenu = false
-                        SessionManager.shared.minimizeActiveSession()
-                    }
-                    menuTile(icon: "rotate.right", title: L("旋转被控端", "Rotate Remote")) {
-                        session.sendRotate()
-                        showMoreMenu = false
-                    }
-                    menuTile(
-                        icon: settings.autoRotate ? "arrow.triangle.2.circlepath" : "lock.rotation",
-                        title: L("随屏旋转", "Auto-Rotate"),
-                        glassTint: settings.autoRotate ? Color.blue.opacity(0.65) : nil
-                    ) {
-                        settings.autoRotate.toggle()
-                    }
-                    menuTile(
-                        icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled",
-                        title: L("导航栏", "Nav Bar"),
-                        glassTint: session.showNavBar ? Color.blue.opacity(0.65) : nil
-                    ) {
-                        session.showNavBar.toggle()
-                    }
-                    menuTile(icon: "power", title: L("电源按键", "Power")) {
-                        session.sendPowerToggle()
-                        showMoreMenu = false
-                    }
-                    menuTile(
-                        icon: session.lightOn ? "lightbulb.fill" : "lightbulb.slash",
-                        title: L("背光开关", "Backlight"),
-                        glassTint: session.lightOn ? Color.blue.opacity(0.65) : nil
-                    ) {
-                        session.toggleLight()
-                    }
-                    menuTile(icon: "keyboard", title: L("输入文本", "Input Text")) {
-                        showMoreMenu = false
-                        showInputSheet = true
-                    }
-                    menuTile(icon: "xmark.circle", title: L("断开连接", "Disconnect"), tint: .white, glassTint: AppTheme.alert) {
-                        showMoreMenu = false
-                        session.close(userInitiated: true)
+                }
+
+                Text(L("设备控制", "Device Controls"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(.white.opacity(0.58))
+                    .padding(.leading, 4)
+                    .padding(.top, 2)
+
+                GlassEffectContainer(spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        menuTile(
+                            icon: session.lightOn ? "lightbulb.fill" : "lightbulb.slash",
+                            title: L("背光开关", "Backlight"),
+                            glassTint: session.lightOn ? Color.blue.opacity(0.65) : nil
+                        ) {
+                            session.toggleLight()
+                        }
+                        menuTile(icon: "rotate.right", title: L("旋转被控端", "Rotate Remote")) {
+                            session.sendRotate()
+                            showMoreMenu = false
+                        }
+                        menuTile(icon: "keyboard", title: L("输入文本", "Input Text")) {
+                            showMoreMenu = false
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showInputSheet = true
+                            }
+                        }
+                        menuTile(icon: "power", title: L("电源按键", "Power")) {
+                            session.sendPowerToggle()
+                            showMoreMenu = false
+                        }
                     }
                 }
+
+                if session.device.startApp.isEmpty {
+                    menuTile(icon: "rectangle.on.rectangle", title: L("分离当前应用投屏", "Cast Current App"), centered: true) {
+                        showMoreMenu = false
+                        session.openFocusedAppSession()
+                    }
+                }
+
+                menuTile(icon: "xmark.circle", title: L("断开连接", "Disconnect"), tint: .white, glassTint: AppTheme.alert, centered: true) {
+                    showMoreMenu = false
+                    session.close(userInitiated: true)
+                }
+                .padding(.top, 2)
             }
         }
-        .padding(20)
+        .padding(18)
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
         .environment(\.colorScheme, .dark)
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 24)
     }
 
     @ViewBuilder
@@ -410,13 +441,15 @@ struct RemoteControlView: View {
         title: String,
         tint: Color = .white,
         glassTint: Color? = nil,
+        centered: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         if let glassTint {
             Button(action: action) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    if centered { Spacer(minLength: 0) }
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(tint)
                     Text(title)
                         .font(.subheadline.weight(.medium))
@@ -431,9 +464,10 @@ struct RemoteControlView: View {
             .buttonBorderShape(.roundedRectangle(radius: 14))
         } else {
             Button(action: action) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    if centered { Spacer(minLength: 0) }
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(tint)
                     Text(title)
                         .font(.subheadline.weight(.medium))
@@ -512,18 +546,36 @@ struct RemoteControlView: View {
         .padding(.horizontal, 32)
     }
 
-    private var inputTextSheet: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                Picker("", selection: $liveKeyMode) {
-                    Text(L("文本发送", "Send Text")).tag(false)
-                    Text(L("实时键盘（密码/锁屏）", "Live Keys (Password)")).tag(true)
+    private var dockedInputOverlay: some View {
+        VStack(spacing: 0) {
+            Color.black.opacity(0.24)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    dismissInputPanel()
                 }
-                .pickerStyle(.segmented)
-                .onChange(of: liveKeyMode) { _, _ in
-                    lastLiveText = ""
-                    inputText = ""
-                    isInputFocused = true
+
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Picker("", selection: $liveKeyMode) {
+                        Text(L("文本发送", "Send Text")).tag(false)
+                        Text(L("实时键盘（密码/锁屏）", "Live Keys (Password)")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: liveKeyMode) { _, _ in
+                        lastLiveText = ""
+                        inputText = ""
+                        isInputFocused = true
+                    }
+
+                    Button {
+                        dismissInputPanel()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                 }
 
                 TextField(
@@ -533,19 +585,23 @@ struct RemoteControlView: View {
                     text: $inputText,
                     axis: .vertical
                 )
-                .lineLimit(4...7)
+                .lineLimit(2...4)
                 .focused($isInputFocused)
                 .autocorrectionDisabled(liveKeyMode)
                 .textInputAutocapitalization(liveKeyMode ? .never : .sentences)
-                .padding(14)
-                .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                .padding(12)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8)
+                )
                 .onChange(of: inputText) { _, newValue in
                     guard liveKeyMode else { return }
                     handleLiveInputChange(newValue)
                 }
 
-                GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
                         Button {
                             if liveKeyMode && !inputText.isEmpty {
                                 inputText.removeLast()
@@ -553,7 +609,8 @@ struct RemoteControlView: View {
                                 session.sendKey(ControlPacket.keycodeDel)
                             }
                         } label: {
-                            Label(L("退格", "Backspace"), systemImage: "delete.left")
+                            Label(L("退格", "Del"), systemImage: "delete.left")
+                                .font(.caption.weight(.medium))
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
@@ -563,6 +620,7 @@ struct RemoteControlView: View {
                             session.sendKey(ControlPacket.keycodeEnter)
                         } label: {
                             Label(L("回车", "Enter"), systemImage: "return")
+                                .font(.caption.weight(.medium))
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
@@ -574,66 +632,65 @@ struct RemoteControlView: View {
                                 inputText = ""
                             } label: {
                                 Label(L("清空", "Clear"), systemImage: "xmark.circle")
+                                    .font(.caption.weight(.medium))
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glass)
                             .buttonBorderShape(.roundedRectangle(radius: 12))
                         }
-                    }
-                }
 
-                if !liveKeyMode {
-                    GlassEffectContainer(spacing: 12) {
-                        HStack(spacing: 12) {
+                        if !liveKeyMode {
                             Button {
                                 let textToSend = inputText
                                 inputText = ""
                                 session.sendInputText(textToSend, forceKeyEvents: true)
                             } label: {
-                                Label(L("逐键输入", "As Keys"), systemImage: "keyboard")
+                                Label(L("逐键", "Keys"), systemImage: "keyboard")
+                                    .font(.caption.weight(.medium))
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 4)
                             }
                             .buttonStyle(.glass)
-                            .buttonBorderShape(.roundedRectangle(radius: 14))
+                            .buttonBorderShape(.roundedRectangle(radius: 12))
                             .disabled(inputText.isEmpty)
 
                             Button {
                                 let textToSend = inputText
                                 inputText = ""
                                 session.sendPasteText(textToSend)
-                                showInputSheet = false
+                                dismissInputPanel()
                             } label: {
-                                Label(L("发送文本", "Send Text"), systemImage: "paperplane.fill")
+                                Label(L("发送", "Send"), systemImage: "paperplane.fill")
+                                    .font(.caption.weight(.semibold))
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 4)
                             }
                             .buttonStyle(.glassProminent)
-                            .buttonBorderShape(.roundedRectangle(radius: 14))
+                            .buttonBorderShape(.roundedRectangle(radius: 12))
                             .disabled(inputText.isEmpty)
                         }
                     }
                 }
-
-                Spacer(minLength: 0)
             }
-            .padding()
-            .navigationTitle(L("输入控制", "Input"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L("关闭", "Close")) { showInputSheet = false }
-                }
-            }
-            .onAppear {
-                lastLiveText = ""
-                inputText = ""
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    isInputFocused = true
-                }
+            .padding(12)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .environment(\.colorScheme, settings.themeMode == .light ? .light : .dark)
+            .shadow(color: .black.opacity(0.28), radius: 18, y: 4)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
+        }
+        .onAppear {
+            lastLiveText = ""
+            inputText = ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                isInputFocused = true
             }
         }
-        .presentationDetents([.medium, .large])
+    }
+
+    private func dismissInputPanel() {
+        isInputFocused = false
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+            showInputSheet = false
+        }
     }
 
     private func handleLiveInputChange(_ newValue: String) {

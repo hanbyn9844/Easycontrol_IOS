@@ -17,6 +17,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     @Published var showNavBar: Bool
     @Published var lightOn: Bool = true
     @Published var isMinimized: Bool = false
+    @Published var isWindowed: Bool = false
     @Published var toastMessage: String?
     @Published var activeRouteLabel: String = ""
 
@@ -316,8 +317,19 @@ final class RemoteSession: ObservableObject, Identifiable {
 
     func sendInputText(_ text: String, forceKeyEvents: Bool = false) {
         guard !text.isEmpty else { return }
+        if forceKeyEvents {
+            var sent = 0
+            for ch in text {
+                if let pkt = ControlPacket.keyEvent(for: ch) {
+                    sendPacket(pkt)
+                    sent += 1
+                }
+            }
+            AppLogger.log("Input", "Sent \(sent) forced key events")
+            return
+        }
         let isPureAscii = text.allSatisfy { $0.isASCII }
-        if forceKeyEvents || isPureAscii {
+        if isPureAscii {
             var sent = 0
             for ch in text {
                 if let pkt = ControlPacket.keyEvent(for: ch) {
@@ -326,7 +338,7 @@ final class RemoteSession: ObservableObject, Identifiable {
                 }
             }
             AppLogger.log("Input", "Sent \(sent) ASCII key events")
-            if !forceKeyEvents && sent == text.count { return }
+            if sent == text.count { return }
         }
         // Clipboard + KEYCODE_PASTE (279) supports Chinese, Emoji, and arbitrary Unicode text
         lastClipboardText = text

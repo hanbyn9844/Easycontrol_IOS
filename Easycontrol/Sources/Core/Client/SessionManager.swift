@@ -8,6 +8,7 @@ final class SessionManager: ObservableObject {
 
     @Published private(set) var sessions: [RemoteSession] = []
     @Published var activeSessionId: String?
+    @Published private(set) var windowOrder: [String] = []
 
     var activeSession: RemoteSession? {
         guard let activeSessionId else { return nil }
@@ -15,39 +16,82 @@ final class SessionManager: ObservableObject {
     }
 
     var minimizedSessions: [RemoteSession] {
-        sessions.filter { $0.id != activeSessionId && $0.isConnected }
+        sessions.filter { $0.id != activeSessionId && !$0.isWindowed && $0.isConnected }
+    }
+
+    var windowedSessions: [RemoteSession] {
+        let active = sessions.filter { $0.id != activeSessionId && $0.isWindowed && !$0.isMinimized }
+        return active.sorted { a, b in
+            let ia = windowOrder.firstIndex(of: a.id) ?? 0
+            let ib = windowOrder.firstIndex(of: b.id) ?? 0
+            return ia < ib
+        }
     }
 
     private init() {}
 
     func startSession(for device: Device) {
         if let existing = sessions.first(where: { $0.id == device.uuid }) {
+            if existing.isWindowed && !existing.isMinimized {
+                bringWindowToFront(uuid: existing.id)
+                return
+            }
             existing.isMinimized = false
+            existing.isWindowed = false
             activeSessionId = existing.id
             return
         }
         let session = RemoteSession(device: device)
+        let launchWindowed = !device.isTempDevice && !device.changeToFullOnConnect
+        session.isMinimized = false
+        session.isWindowed = launchWindowed
         sessions.append(session)
-        activeSessionId = session.id
+        if launchWindowed {
+            bringWindowToFront(uuid: session.id)
+        } else {
+            activeSessionId = session.id
+        }
         session.start()
     }
 
     func minimizeActiveSession() {
         guard let active = activeSession else { return }
+        active.isWindowed = false
         active.isMinimized = true
         activeSessionId = nil
+    }
+
+    func moveActiveToWindow() {
+        guard let active = activeSession else { return }
+        active.isMinimized = false
+        active.isWindowed = true
+        bringWindowToFront(uuid: active.id)
+        activeSessionId = nil
+    }
+
+    func minimizeWindow(uuid: String) {
+        guard let session = sessions.first(where: { $0.id == uuid }) else { return }
+        session.isWindowed = false
+        session.isMinimized = true
+    }
+
+    func bringWindowToFront(uuid: String) {
+        windowOrder.removeAll { $0 == uuid }
+        windowOrder.append(uuid)
     }
 
     func restoreSession(uuid: String) {
         guard let session = sessions.first(where: { $0.id == uuid }) else { return }
         session.isMinimized = false
+        session.isWindowed = false
         activeSessionId = session.id
     }
 
     func removeSession(uuid: String) {
         sessions.removeAll { $0.id == uuid }
+        windowOrder.removeAll { $0 == uuid }
         if activeSessionId == uuid {
-            activeSessionId = sessions.last?.id
+            activeSessionId = sessions.first(where: { !$0.isWindowed && !$0.isMinimized })?.id
         }
         if sessions.isEmpty {
             UIApplication.shared.isIdleTimerDisabled = false

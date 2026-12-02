@@ -83,6 +83,11 @@ struct MainView: View {
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                 .padding(.bottom, 32)
 
+                if !sessionManager.windowedSessions.isEmpty {
+                    FloatingWindowsOverlay(containerSize: geo.size)
+                        .transition(.opacity)
+                }
+
                 // Android-style Long-Press Device Action Dialog positioned at press point
                 if let target = actionMenuDevice {
                     Color.black.opacity(0.32)
@@ -146,6 +151,7 @@ struct MainView: View {
                         .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 }
             }
+            .coordinateSpace(name: "mainRoot")
             .animation(.spring(response: 0.24, dampingFraction: 0.84), value: actionMenuDevice?.uuid)
         }
         .onAppear {

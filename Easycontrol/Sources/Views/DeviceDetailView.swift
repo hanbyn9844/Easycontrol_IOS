@@ -244,7 +244,13 @@ struct DeviceDetailView: View {
                     Toggle(L("连接时自动唤醒", "Wake on Connect"), isOn: $device.wakeOnConnect)
                     Toggle(L("连接时关闭背光", "Screen Off on Connect"), isOn: $device.lightOffOnConnect)
                     Toggle(L("打开导航栏显示", "Show Navigation Bar"), isOn: $device.showNavBarOnConnect)
-                    Toggle(L("默认全屏启动", "Start Fullscreen"), isOn: $device.changeToFullOnConnect)
+                    Toggle(
+                        L("窗口模式启动", "Launch in Floating Window"),
+                        isOn: Binding(
+                            get: { !device.changeToFullOnConnect },
+                            set: { device.changeToFullOnConnect = !$0 }
+                        )
+                    )
                 }
 
                 Section(header: Text(L("运行时操作", "While Running"))) {

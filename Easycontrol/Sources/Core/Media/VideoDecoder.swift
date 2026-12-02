@@ -103,6 +103,9 @@ final class VideoDecoder: @unchecked Sendable {
             if isKeyFrame || self.lastKeyFrameNALUs == nil {
                 self.lastKeyFrameNALUs = videoNALUs
             }
+            if self.decodedCount < 10 || isKeyFrame {
+                AppLogger.log("VideoDec", "Will enqueue #\(self.decodedCount + 1) nalus=\(videoNALUs.count) key=\(isKeyFrame)")
+            }
             self.enqueueNALUs(videoNALUs, formatDescription: fmt, isKeyFrame: isKeyFrame)
         }
     }
@@ -271,7 +274,7 @@ final class VideoDecoder: @unchecked Sendable {
                     renderer.enqueue(sampleBuffer)
                 }
             } else {
-                if self.decodedCount <= 3 {
+                if self.decodedCount <= 10 {
                     AppLogger.log("VideoDec", "Enqueued frame #\(self.decodedCount) key=\(isKeyFrame) len=\(totalLength)")
                 }
                 if !self.hasDisplayedAnyFrame {

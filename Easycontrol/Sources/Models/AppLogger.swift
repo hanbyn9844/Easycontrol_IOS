@@ -1,6 +1,9 @@
 import Foundation
 import Combine
 
+@_silgen_name("installEasycontrolCrashHandler")
+private func installEasycontrolCrashHandler(_ logPath: UnsafePointer<CChar>)
+
 @MainActor
 final class AppLogger: ObservableObject {
     static let shared = AppLogger()
@@ -31,6 +34,9 @@ final class AppLogger: ObservableObject {
     }
 
     nonisolated static func installCrashHandler() {
+        logFileURL.path.withCString { cPath in
+            installEasycontrolCrashHandler(cPath)
+        }
         NSSetUncaughtExceptionHandler(easycontrolUncaughtExceptionHandler)
     }
 

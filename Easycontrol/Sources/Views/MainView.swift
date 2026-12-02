@@ -391,13 +391,14 @@ struct MainView: View {
 
     private func swipeableDeviceRow(_ device: Device) -> some View {
         let isDraggingThis = draggingDeviceId == device.uuid
-        let restX: CGFloat = (openSwipeUuid == device.uuid) ? -76 : 0
+        let restX: CGFloat = (openSwipeUuid == device.uuid) ? -84 : 0
         let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
-        let totalSwipeX = min(12, max(-165, restX + activeDeltaX))
-        let pillWidth = max(64, -totalSwipeX - 10)
+        let totalSwipeX = min(10, max(-155, restX + activeDeltaX))
+        let visibleActionWidth = max(0, -totalSwipeX - 8)
+        let isDeepPull = totalSwipeX < -105
 
         return ZStack(alignment: .trailing) {
-            if totalSwipeX < -4 && !isDraggingThis {
+            if visibleActionWidth > 2 && !isDraggingThis {
                 Button(role: .destructive) {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                         openSwipeUuid = nil
@@ -405,29 +406,30 @@ struct MainView: View {
                     pendingDeleteDevice = device
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: "trash")
+                        Image(systemName: isDeepPull ? "trash.fill" : "trash")
                             .font(.system(size: 16, weight: .semibold))
-                        Text(L("删除", "Delete"))
+                        Text(isDeepPull ? L("松手删除", "Release") : L("删除", "Delete"))
                             .font(.caption2.weight(.medium))
+                            .lineLimit(1)
                     }
-                    .frame(width: pillWidth)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(AppTheme.alert)
                 .buttonBorderShape(.roundedRectangle(radius: 16))
+                .frame(width: visibleActionWidth)
+                .clipped()
                 .padding(.vertical, 2)
-                .transition(.opacity)
             }
 
             deviceCard(device, isDraggingThis: isDraggingThis)
                 .offset(x: isDraggingThis ? 0 : totalSwipeX)
                 .simultaneousGesture(
-                    DragGesture(minimumDistance: 16)
+                    DragGesture(minimumDistance: 12)
                         .onChanged { value in
                             guard draggingDeviceId == nil else { return }
                             if swipeDragUuid != device.uuid {
-                                guard abs(value.translation.width) > abs(value.translation.height) * 1.35 else { return }
+                                guard abs(value.translation.width) > abs(value.translation.height) * 1.3 else { return }
                                 if openSwipeUuid != nil && openSwipeUuid != device.uuid {
                                     withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                         openSwipeUuid = nil
@@ -438,10 +440,12 @@ struct MainView: View {
                             }
                             swipeDeltaX = value.translation.width
                             let projected = restX + value.translation.width
-                            if projected < -125 && !triggeredDeepSwipeHaptic {
+                            if projected < -105 && !triggeredDeepSwipeHaptic {
                                 triggeredDeepSwipeHaptic = true
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            } else if projected >= -125 {
+                                let haptic = UIImpactFeedbackGenerator(style: .heavy)
+                                haptic.prepare()
+                                haptic.impactOccurred()
+                            } else if projected >= -105 {
                                 triggeredDeepSwipeHaptic = false
                             }
                         }
@@ -450,7 +454,7 @@ struct MainView: View {
                             let projected = restX + value.translation.width
                             triggeredDeepSwipeHaptic = false
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                if projected < -125 {
+                                if projected < -105 {
                                     openSwipeUuid = nil
                                     pendingDeleteDevice = device
                                 } else {

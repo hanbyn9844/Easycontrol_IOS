@@ -236,7 +236,7 @@ final class RemoteSession: ObservableObject, Identifiable {
                 while !self.isClosed {
                     let frame = try stream.readFrameFromVideo()
                     frameIdx += 1
-                    if frameIdx <= 5 {
+                    if frameIdx <= 12 {
                         AppLogger.log("VideoIn", "Recv frame #\(frameIdx) bytes=\(frame.count)")
                     }
                     decoder.decode(frame: frame)

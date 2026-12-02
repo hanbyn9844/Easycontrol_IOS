@@ -24,6 +24,8 @@ struct MainView: View {
     @State private var openSwipeUuid: String?
     @State private var swipeDragUuid: String?
     @State private var swipeDeltaX: CGFloat = 0
+    @State private var triggeredDeepSwipeHaptic = false
+    @State private var pendingDeleteDevice: Device?
 
     @State private var showSettings = false
     @State private var statusMessage: String?
@@ -195,6 +197,24 @@ struct MainView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(statusMessage ?? "")
+        }
+        .alert(
+            L("确认删除", "Confirm Delete"),
+            isPresented: Binding(
+                get: { pendingDeleteDevice != nil },
+                set: { if !$0 { pendingDeleteDevice = nil } }
+            ),
+            presenting: pendingDeleteDevice
+        ) { target in
+            Button(L("取消", "Cancel"), role: .cancel) {
+                pendingDeleteDevice = nil
+            }
+            Button(L("删除", "Delete"), role: .destructive) {
+                store.delete(target)
+                pendingDeleteDevice = nil
+            }
+        } message: { target in
+            Text(L("确定要删除设备「\(target.name)」吗？", "Delete device \"\(target.name)\"?"))
         }
     }
 
@@ -373,7 +393,8 @@ struct MainView: View {
         let isDraggingThis = draggingDeviceId == device.uuid
         let restX: CGFloat = (openSwipeUuid == device.uuid) ? -76 : 0
         let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
-        let totalSwipeX = min(12, max(-96, restX + activeDeltaX))
+        let totalSwipeX = min(12, max(-165, restX + activeDeltaX))
+        let pillWidth = max(64, -totalSwipeX - 10)
 
         return ZStack(alignment: .trailing) {
             if totalSwipeX < -4 && !isDraggingThis {
@@ -381,7 +402,7 @@ struct MainView: View {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                         openSwipeUuid = nil
                     }
-                    store.delete(device)
+                    pendingDeleteDevice = device
                 } label: {
                     VStack(spacing: 4) {
                         Image(systemName: "trash")
@@ -389,7 +410,7 @@ struct MainView: View {
                         Text(L("删除", "Delete"))
                             .font(.caption2.weight(.medium))
                     }
-                    .frame(width: 64)
+                    .frame(width: pillWidth)
                     .frame(maxHeight: .infinity)
                 }
                 .buttonStyle(.glassProminent)
@@ -413,14 +434,28 @@ struct MainView: View {
                                     }
                                 }
                                 swipeDragUuid = device.uuid
+                                triggeredDeepSwipeHaptic = false
                             }
                             swipeDeltaX = value.translation.width
+                            let projected = restX + value.translation.width
+                            if projected < -125 && !triggeredDeepSwipeHaptic {
+                                triggeredDeepSwipeHaptic = true
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            } else if projected >= -125 {
+                                triggeredDeepSwipeHaptic = false
+                            }
                         }
                         .onEnded { value in
                             guard swipeDragUuid == device.uuid else { return }
                             let projected = restX + value.translation.width
+                            triggeredDeepSwipeHaptic = false
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                openSwipeUuid = (projected < -36) ? device.uuid : nil
+                                if projected < -125 {
+                                    openSwipeUuid = nil
+                                    pendingDeleteDevice = device
+                                } else {
+                                    openSwipeUuid = (projected < -36) ? device.uuid : nil
+                                }
                                 swipeDragUuid = nil
                                 swipeDeltaX = 0
                             }
@@ -681,7 +716,7 @@ struct MainView: View {
                             fg: .white
                         ) {
                             actionMenuDevice = nil
-                            store.delete(device)
+                            pendingDeleteDevice = device
                         }
                     }
                 }

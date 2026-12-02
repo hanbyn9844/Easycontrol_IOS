@@ -98,7 +98,7 @@ private struct FloatingSessionWindow: View {
 
                 Menu {
                     Button {
-                        sessionManager.restoreSession(uuid: session.id)
+                        sessionManager.maximizeSession(uuid: session.id)
                     } label: {
                         Label(L("全屏显示", "Fullscreen"), systemImage: "square")
                     }
@@ -241,18 +241,39 @@ private struct FloatingSessionWindow: View {
                 }
                 .onEnded { _ in
                     pinchStartWidth = nil
+                    savePreferredWidth(width)
                 }
         )
         .onAppear {
             if !hasInitialized {
                 hasInitialized = true
-                let defaultW = min(max(175, containerSize.width * 0.54), maxW)
+                let defaultW = min(max(minW, loadPreferredWidth(fallback: containerSize.width * 0.54)), maxW)
                 width = defaultW
                 let step = CGFloat(initialIndex % 4)
                 let startX = min(max(14, containerSize.width - defaultW - 18 - step * 20), max(14, containerSize.width - defaultW - 10))
                 let startY = min(max(78, 86 + step * 34), max(78, containerSize.height - 320))
                 origin = CGPoint(x: startX, y: startY)
             }
+        }
+    }
+
+    private func loadPreferredWidth(fallback: CGFloat) -> CGFloat {
+        if !session.device.isTempDevice,
+           let perDevice = UserDefaults.standard.object(forKey: "floating_win_w_\(session.device.uuid)") as? Double,
+           perDevice > 50 {
+            return CGFloat(perDevice)
+        }
+        if let globalLast = UserDefaults.standard.object(forKey: "floating_win_w_last") as? Double,
+           globalLast > 50 {
+            return CGFloat(globalLast)
+        }
+        return max(175, fallback)
+    }
+
+    private func savePreferredWidth(_ value: CGFloat) {
+        UserDefaults.standard.set(Double(value), forKey: "floating_win_w_last")
+        if !session.device.isTempDevice {
+            UserDefaults.standard.set(Double(value), forKey: "floating_win_w_\(session.device.uuid)")
         }
     }
 
@@ -278,6 +299,7 @@ private struct FloatingSessionWindow: View {
                     }
                     .onEnded { _ in
                         resizeStartWidth = nil
+                        savePreferredWidth(width)
                     }
             )
     }
@@ -311,6 +333,7 @@ private struct FloatingSessionWindow: View {
                     .onEnded { _ in
                         resizeStartWidth = nil
                         resizeStartOriginX = nil
+                        savePreferredWidth(width)
                     }
             )
     }

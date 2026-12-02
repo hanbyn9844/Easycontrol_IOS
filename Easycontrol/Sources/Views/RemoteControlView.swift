@@ -322,7 +322,7 @@ struct RemoteControlView: View {
                                 if isCurrent {
                                     Button {
                                         showMoreMenu = false
-                                        sessionManager.restoreSession(uuid: item.id)
+                                        sessionManager.maximizeSession(uuid: item.id)
                                     } label: {
                                         Text(item.displayTitle)
                                             .font(.caption.weight(.medium))
@@ -334,7 +334,7 @@ struct RemoteControlView: View {
                                 } else {
                                     Button {
                                         showMoreMenu = false
-                                        sessionManager.restoreSession(uuid: item.id)
+                                        sessionManager.maximizeSession(uuid: item.id)
                                     } label: {
                                         Text(item.displayTitle)
                                             .font(.caption.weight(.medium))

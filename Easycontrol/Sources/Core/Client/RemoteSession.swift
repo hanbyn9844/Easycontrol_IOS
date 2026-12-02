@@ -18,6 +18,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     @Published var lightOn: Bool = true
     @Published var isMinimized: Bool = false
     @Published var isWindowed: Bool = false
+    var preferWindowOnRestore: Bool = false
     @Published var toastMessage: String?
     @Published var activeRouteLabel: String = ""
 

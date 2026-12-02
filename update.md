@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.35 (2026-12-02)
+- **小窗最小化按原状态恢复 + 记忆窗口尺寸**（[SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)）：
+  - 从小窗菜单最小化到顶部胶囊栏后，再次点击胶囊恢复时自动恢复回悬浮小窗模式（从全屏最小化则仍恢复回全屏，小窗菜单「全屏显示」可随时切入全屏）；
+  - 缩放或捏合小窗后自动保存设备专属及全局默认窗口宽度，后续每次进入窗口模式都会自动套用上次调整的尺寸。
+
 ## v1.0.34 (2026-12-02)
 - **小窗极简标题菜单 & 外缘微透缩放弯弧优化**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)）：
   - 将原先并排的「最小化 / 全屏 / 断开」三个小按钮收起为右上角单个 `···` 原生玻璃菜单，彻底防止缩到最小时误触并释放更多设备名称展示空间；

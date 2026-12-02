@@ -57,6 +57,7 @@ final class SessionManager: ObservableObject {
     func minimizeActiveSession() {
         guard let active = activeSession else { return }
         objectWillChange.send()
+        active.preferWindowOnRestore = false
         active.isWindowed = false
         active.isMinimized = true
         activeSessionId = nil
@@ -65,6 +66,7 @@ final class SessionManager: ObservableObject {
     func moveActiveToWindow() {
         guard let active = activeSession else { return }
         objectWillChange.send()
+        active.preferWindowOnRestore = true
         active.isMinimized = false
         active.isWindowed = true
         bringWindowToFront(uuid: active.id)
@@ -74,6 +76,7 @@ final class SessionManager: ObservableObject {
     func minimizeWindow(uuid: String) {
         guard let session = sessions.first(where: { $0.id == uuid }) else { return }
         objectWillChange.send()
+        session.preferWindowOnRestore = true
         session.isWindowed = false
         session.isMinimized = true
     }
@@ -86,6 +89,20 @@ final class SessionManager: ObservableObject {
     func restoreSession(uuid: String) {
         guard let session = sessions.first(where: { $0.id == uuid }) else { return }
         objectWillChange.send()
+        session.isMinimized = false
+        if session.preferWindowOnRestore {
+            session.isWindowed = true
+            bringWindowToFront(uuid: session.id)
+        } else {
+            session.isWindowed = false
+            activeSessionId = session.id
+        }
+    }
+
+    func maximizeSession(uuid: String) {
+        guard let session = sessions.first(where: { $0.id == uuid }) else { return }
+        objectWillChange.send()
+        session.preferWindowOnRestore = false
         session.isMinimized = false
         session.isWindowed = false
         activeSessionId = session.id

@@ -200,12 +200,68 @@ final class DeviceOperations {
     }
 
     static func resolveBrandFromAdb(_ adb: AdbClient) -> String {
-        let cmd = "getprop ro.product.brand; getprop ro.product.manufacturer; getprop ro.product.vendor.brand; getprop ro.product.vendor.manufacturer; getprop ro.product.odm.brand; getprop ro.product.system.brand; getprop ro.product.model; getprop ro.product.device"
+        let cmd = "getprop ro.product.brand; getprop ro.product.manufacturer; getprop ro.product.vendor.brand; getprop ro.product.vendor.manufacturer; getprop ro.product.odm.brand; getprop ro.product.system.brand; getprop ro.product.system.manufacturer; getprop ro.product.model; getprop ro.product.vendor.model; getprop ro.product.device"
         let raw = (try? adb.runAdbCmd(cmd)) ?? ""
         let lines = raw.components(separatedBy: .newlines)
         let resolved = pickBestBrand(from: lines)
-        AppLogger.log("Brand", "ADB props -> '\(resolved)' (rawLines=\(lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(5).joined(separator: ",")))")
+        AppLogger.log("Brand", "ADB props -> '\(resolved)' (rawLines=\(lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(6).joined(separator: ",")))")
         return resolved
+    }
+
+    static func parseBrandFromBuildProp(_ text: String) -> String {
+        let keys = [
+            "ro.product.vendor.brand=",
+            "ro.product.vendor.manufacturer=",
+            "ro.product.brand=",
+            "ro.product.manufacturer=",
+            "ro.product.odm.brand=",
+            "ro.product.odm.manufacturer=",
+            "ro.product.system.brand=",
+            "ro.product.system.manufacturer=",
+            "ro.product.vendor.model=",
+            "ro.product.model=",
+            "ro.product.device="
+        ]
+        var candidates: [String] = []
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            for prefix in keys where trimmed.hasPrefix(prefix) {
+                let val = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !val.isEmpty { candidates.append(val) }
+            }
+        }
+        return pickBestBrand(from: candidates)
+    }
+
+    private func pullOpCoreBuildPropBrand(target: Device) -> String {
+        let propPaths = ["/vendor/build.prop", "/system/build.prop", "/product/build.prop", "/odm/etc/build.prop"]
+        let maxBytes = 65536
+        for path in propPaths {
+            do {
+                let (sock, _) = try sendOpCoreRequest(["op": "pull", "path": path], target: target, connectTimeoutMs: 1200, readTimeoutMs: 1500)
+                defer { sock.close() }
+                var data = Data()
+                while true {
+                    let count = Int(try sock.readInt32BigEndian())
+                    if count == 0 { break }
+                    if count < 0 || count > 65536 { break }
+                    let chunk = try sock.readExact(count: count)
+                    let take = min(chunk.count, maxBytes - data.count)
+                    if take > 0 {
+                        data.append(chunk.prefix(take))
+                    }
+                    if data.count >= maxBytes { break }
+                }
+                if let text = String(data: data, encoding: .utf8) {
+                    let found = Self.parseBrandFromBuildProp(text)
+                    AppLogger.log("Brand", "OpCore build.prop \(path) -> '\(found)'")
+                    if !found.isEmpty { return found }
+                }
+            } catch {
+                continue
+            }
+        }
+        return ""
     }
 
     func readOpCoreBrand() throws -> String {
@@ -215,9 +271,11 @@ final class DeviceOperations {
                 guard canAdb else { return "" }
                 return (try? runAdbOperation(target: target) { Self.resolveBrandFromAdb($0) }) ?? ""
             }
+            var opCoreReachable = false
             do {
                 let (sock, caps) = try sendOpCoreRequest(["op": "capabilities"], target: target, connectTimeoutMs: 2000, readTimeoutMs: 2000)
                 defer { sock.close() }
+                opCoreReachable = true
                 guard (caps["version"] as? Int) == 1 else {
                     throw SocketError.readFailed("Unsupported OpCore management version")
                 }
@@ -229,13 +287,25 @@ final class DeviceOperations {
                     caps["device"] as? String ?? ""
                 ]
                 let picked = Self.pickBestBrand(from: rawCandidates)
-                AppLogger.log("Brand", "OpCore caps brand='\(caps["brand"] as? String ?? "")' picked='\(picked)'")
+                let capsSummary = caps.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ", ")
+                AppLogger.log("Brand", "OpCore caps [\(capsSummary)] -> '\(picked)'")
                 if AppTheme.normalizedKnownBrand(in: picked) != nil {
                     return picked
                 }
-                if canAdb, let adbBrand = try? runAdbOperation(target: target, { Self.resolveBrandFromAdb($0) }), !adbBrand.isEmpty {
-                    if AppTheme.normalizedKnownBrand(in: adbBrand) != nil || picked.isEmpty {
-                        return adbBrand
+                if canAdb {
+                    do {
+                        let adbBrand = try runAdbOperation(target: target) { Self.resolveBrandFromAdb($0) }
+                        if AppTheme.normalizedKnownBrand(in: adbBrand) != nil || (picked.isEmpty && !adbBrand.isEmpty) {
+                            return adbBrand
+                        }
+                    } catch {
+                        AppLogger.log("Brand", "ADB fallback failed on \(target.address):\(target.adbPort): \(error.localizedDescription)")
+                    }
+                }
+                if opCoreReachable {
+                    let propBrand = pullOpCoreBuildPropBrand(target: target)
+                    if AppTheme.normalizedKnownBrand(in: propBrand) != nil || (picked.isEmpty && !propBrand.isEmpty) {
+                        return propBrand
                     }
                 }
                 return picked

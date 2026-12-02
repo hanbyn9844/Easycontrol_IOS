@@ -10,6 +10,9 @@ struct RemoteControlView: View {
     @State private var showLogSheet = false
     @State private var copiedLogTip = false
     @State private var inputText = ""
+    @State private var liveKeyMode = false
+    @State private var lastLiveText = ""
+    @FocusState private var isInputFocused: Bool
 
     @State private var morePos: CGPoint = CGPoint(x: 34, y: 180)
     @State private var moreOffset: CGSize = .zero
@@ -133,9 +136,11 @@ struct RemoteControlView: View {
         .statusBarHidden(true)
         .sheet(isPresented: $showInputSheet) {
             inputTextSheet
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .sheet(isPresented: $showLogSheet) {
             DiagnosticLogView()
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
     }
 
@@ -358,22 +363,28 @@ struct RemoteControlView: View {
                     }
                     menuTile(
                         icon: settings.autoRotate ? "arrow.triangle.2.circlepath" : "lock.rotation",
-                        title: settings.autoRotate ? L("随屏旋转:开", "Auto-Rotate:On") : L("随屏旋转:关", "Auto-Rotate:Off"),
+                        title: L("随屏旋转", "Auto-Rotate"),
                         glassTint: settings.autoRotate ? Color.blue.opacity(0.65) : nil
                     ) {
                         settings.autoRotate.toggle()
                     }
-                    menuTile(icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled", title: L("导航栏", "Nav Bar")) {
+                    menuTile(
+                        icon: session.showNavBar ? "menubar.rectangle" : "rectangle.bottomhalf.inset.filled",
+                        title: L("导航栏", "Nav Bar"),
+                        glassTint: session.showNavBar ? Color.blue.opacity(0.65) : nil
+                    ) {
                         session.showNavBar.toggle()
-                        showMoreMenu = false
                     }
                     menuTile(icon: "power", title: L("电源按键", "Power")) {
                         session.sendPowerToggle()
                         showMoreMenu = false
                     }
-                    menuTile(icon: session.lightOn ? "lightbulb.slash" : "lightbulb", title: L("背光开关", "Backlight")) {
+                    menuTile(
+                        icon: session.lightOn ? "lightbulb.fill" : "lightbulb.slash",
+                        title: L("背光开关", "Backlight"),
+                        glassTint: session.lightOn ? Color.blue.opacity(0.65) : nil
+                    ) {
                         session.toggleLight()
-                        showMoreMenu = false
                     }
                     menuTile(icon: "keyboard", title: L("输入文本", "Input Text")) {
                         showMoreMenu = false
@@ -503,61 +514,167 @@ struct RemoteControlView: View {
 
     private var inputTextSheet: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                Text(L("需先点击被控端手机的输入框使其获得焦点，再点击发送（支持中英文与表情）。密码框可使用「逐键输入」。", "Tap a text field on the remote phone first, then tap Send (supports Chinese & English)."))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                TextField(L("输入要发送的文本…", "Enter text to send…"), text: $inputText, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-
-                HStack(spacing: 12) {
-                    Button {
-                        session.sendKey(ControlPacket.keycodeDel)
-                    } label: {
-                        Label(L("退格", "Backspace"), systemImage: "delete.left")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-
-                    Button {
-                        let textToSend = inputText
-                        inputText = ""
-                        session.sendInputText(textToSend, forceKeyEvents: true)
-                    } label: {
-                        Label(L("逐键输入", "Keys"), systemImage: "keyboard")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(inputText.isEmpty)
+            VStack(spacing: 14) {
+                Picker("", selection: $liveKeyMode) {
+                    Text(L("文本发送", "Send Text")).tag(false)
+                    Text(L("实时键盘（密码/锁屏）", "Live Keys (Password)")).tag(true)
                 }
-
-                Button {
-                    let textToSend = inputText
+                .pickerStyle(.segmented)
+                .onChange(of: liveKeyMode) { _, _ in
+                    lastLiveText = ""
                     inputText = ""
-                    session.sendPasteText(textToSend)
-                    showInputSheet = false
-                } label: {
-                    Label(L("发送文本（支持中文）", "Send Text (Chinese/Unicode)"), systemImage: "paperplane.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                    isInputFocused = true
                 }
-                .buttonStyle(.glassProminent)
-                .disabled(inputText.isEmpty)
 
-                Spacer()
+                TextField(
+                    liveKeyMode
+                        ? L("实时键传已开启：点击输入密码/按键，回车自动确认", "Live key mode on: keystrokes, backspace & Return go straight to phone")
+                        : L("先点选被控端输入框，再输入文本（支持中英文与表情）…", "Tap target field on remote phone, then type text…"),
+                    text: $inputText,
+                    axis: .vertical
+                )
+                .lineLimit(4...7)
+                .focused($isInputFocused)
+                .autocorrectionDisabled(liveKeyMode)
+                .textInputAutocapitalization(liveKeyMode ? .never : .sentences)
+                .padding(14)
+                .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                .onChange(of: inputText) { _, newValue in
+                    guard liveKeyMode else { return }
+                    handleLiveInputChange(newValue)
+                }
+
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            if liveKeyMode && !inputText.isEmpty {
+                                inputText.removeLast()
+                            } else {
+                                session.sendKey(ControlPacket.keycodeDel)
+                            }
+                        } label: {
+                            Label(L("退格", "Backspace"), systemImage: "delete.left")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
+
+                        Button {
+                            session.sendKey(ControlPacket.keycodeEnter)
+                        } label: {
+                            Label(L("回车", "Enter"), systemImage: "return")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
+
+                        if !inputText.isEmpty {
+                            Button {
+                                lastLiveText = ""
+                                inputText = ""
+                            } label: {
+                                Label(L("清空", "Clear"), systemImage: "xmark.circle")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.roundedRectangle(radius: 12))
+                        }
+                    }
+                }
+
+                if !liveKeyMode {
+                    GlassEffectContainer(spacing: 12) {
+                        HStack(spacing: 12) {
+                            Button {
+                                let textToSend = inputText
+                                inputText = ""
+                                session.sendInputText(textToSend, forceKeyEvents: true)
+                            } label: {
+                                Label(L("逐键输入", "As Keys"), systemImage: "keyboard")
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.roundedRectangle(radius: 14))
+                            .disabled(inputText.isEmpty)
+
+                            Button {
+                                let textToSend = inputText
+                                inputText = ""
+                                session.sendPasteText(textToSend)
+                                showInputSheet = false
+                            } label: {
+                                Label(L("发送文本", "Send Text"), systemImage: "paperplane.fill")
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .buttonBorderShape(.roundedRectangle(radius: 14))
+                            .disabled(inputText.isEmpty)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
             }
             .padding()
-            .navigationTitle(L("输入文本", "Input Text"))
+            .navigationTitle(L("输入控制", "Input"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("关闭", "Close")) { showInputSheet = false }
                 }
             }
+            .onAppear {
+                lastLiveText = ""
+                inputText = ""
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    isInputFocused = true
+                }
+            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private func handleLiveInputChange(_ newValue: String) {
+        guard newValue != lastLiveText else { return }
+
+        if newValue.contains("\n") {
+            let previous = lastLiveText
+            let clean = newValue.replacingOccurrences(of: "\n", with: "")
+            if clean.hasPrefix(previous) && clean.count > previous.count {
+                let added = String(clean.dropFirst(previous.count))
+                session.sendInputText(added, forceKeyEvents: true)
+            }
+            session.sendKey(ControlPacket.keycodeEnter)
+            lastLiveText = clean
+            if inputText != clean {
+                inputText = clean
+            }
+            return
+        }
+
+        if newValue.hasPrefix(lastLiveText) {
+            let added = String(newValue.dropFirst(lastLiveText.count))
+            lastLiveText = newValue
+            if !added.isEmpty {
+                session.sendInputText(added, forceKeyEvents: true)
+            }
+        } else if lastLiveText.hasPrefix(newValue) {
+            let delCount = lastLiveText.count - newValue.count
+            lastLiveText = newValue
+            for _ in 0..<delCount {
+                session.sendKey(ControlPacket.keycodeDel)
+            }
+        } else {
+            let delCount = lastLiveText.count
+            lastLiveText = newValue
+            for _ in 0..<delCount {
+                session.sendKey(ControlPacket.keycodeDel)
+            }
+            if !newValue.isEmpty {
+                session.sendInputText(newValue, forceKeyEvents: true)
+            }
+        }
     }
 }

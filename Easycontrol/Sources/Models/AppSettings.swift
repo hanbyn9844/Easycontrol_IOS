@@ -128,6 +128,11 @@ final class AppSettings: ObservableObject {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {
                 window.overrideUserInterfaceStyle = style
+                var vc = window.rootViewController
+                while let current = vc {
+                    current.overrideUserInterfaceStyle = style
+                    vc = current.presentedViewController
+                }
             }
         }
     }

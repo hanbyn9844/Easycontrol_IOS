@@ -163,23 +163,29 @@ struct MainView: View {
         }
         .sheet(isPresented: $showAddDevice) {
             DeviceDetailView()
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .sheet(item: $editingDevice) { dev in
             DeviceDetailView(existing: dev)
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .sheet(item: $cloningDevice) { dev in
             DeviceDetailView(cloneFrom: dev)
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .sheet(item: $browsingDevice) { dev in
             RemoteFilesView(device: dev)
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+                .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .sheet(item: $pushTargetDevice) { dev in
             DocumentPicker { url in
                 pushFile(url: url, to: dev)
             }
+            .preferredColorScheme(settings.themeMode.colorScheme)
         }
         .fullScreenCover(isPresented: Binding(
             get: { sessionManager.activeSession != nil },

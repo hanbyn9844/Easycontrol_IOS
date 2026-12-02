@@ -130,9 +130,15 @@ struct SettingsView: View {
                     Button(L("关闭", "Close")) { dismiss() }
                 }
             }
-            .sheet(isPresented: $showIPSheet) { LocalIPView() }
-            .sheet(isPresented: $showKeySheet) { AdbKeyView() }
-            .sheet(isPresented: $showLogSheet) { DiagnosticLogView() }
+            .sheet(isPresented: $showIPSheet) {
+                LocalIPView().preferredColorScheme(settings.themeMode.colorScheme)
+            }
+            .sheet(isPresented: $showKeySheet) {
+                AdbKeyView().preferredColorScheme(settings.themeMode.colorScheme)
+            }
+            .sheet(isPresented: $showLogSheet) {
+                DiagnosticLogView().preferredColorScheme(settings.themeMode.colorScheme)
+            }
             .alert(L("提示", "Notice"), isPresented: Binding(
                 get: { alertMessage != nil },
                 set: { if !$0 { alertMessage = nil } }
@@ -142,6 +148,7 @@ struct SettingsView: View {
                 Text(alertMessage ?? "")
             }
         }
+        .preferredColorScheme(settings.themeMode.colorScheme)
     }
 }
 

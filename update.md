@@ -1,5 +1,16 @@
 # 更新记录 (Changelog)
 
+## v1.0.31 (2026-12-02)
+- **主题模式同步生效全界面与设置页**：
+  - 在 [MainView.swift](Easycontrol/Sources/Views/MainView.swift)、[SettingsView.swift](Easycontrol/Sources/Views/SettingsView.swift) 与 [RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift) 的所有弹窗/设置页补充 `.preferredColorScheme`，并在 [AppSettings.swift](Easycontrol/Sources/Models/AppSettings.swift) 中递归同步窗口与所有弹出视图控制器的 `overrideUserInterfaceStyle`，解决切换主题后设置页仍保持暗色的问题。
+- **浮窗快捷开关体验优化**：
+  - 「随屏旋转」「导航栏」「背光开关」统一采用高亮颜色与图标变化区分开关状态（去掉多余的「:开/:关」后缀文字），且点击后不关闭浮窗，方便直接观察画面实时变化。
+- **全新输入控制面板（支持锁屏实时键传）**：
+  - 精简提示文本至大号液态玻璃输入框内部占位符，自动聚焦弹起键盘；
+  - 拆分为「文本发送」（支持中文剪贴板粘贴与保留「逐键输入」按钮）与「实时键盘（密码/锁屏）」双模式——开启实时键盘后，iPhone 键盘的每次按键、退格及回车都会即时直传被控端（适合黑屏/锁屏盲输密码并回车解锁），底部并常驻「退格 / 回车 / 清空」快捷按键栏。
+- **直连模式 `build.prop` 品牌/型号补充探测**：
+  - 当 OpCore `capabilities` 与 ADB 辅助端口均未返回品牌时，额外尝试直接读取 `/vendor/build.prop`、`/system/build.prop` 等系统属性解析 `SM-` 型号（如 `SM-G981N`）与三星制造商信息，并记录完整 `[Brand]` 诊断日志。
+
 ## v1.0.30 (2026-12-02)
 - **彻底修复控制界面旋转锁定与浮窗旋转开关**：
   - 在 [EasycontrolApp.swift](Easycontrol/Sources/EasycontrolApp.swift) 引入 `AppDelegate` + `OrientationManager`，真正接管窗口级方向限制：当设置中「自动旋转控制界面」关闭时，控制界面严格锁定竖屏，不再因横握 iPhone 导致画面跟着横屏或触发横向分辨率自适应；开启时才允许横竖屏随画面/手机旋转。

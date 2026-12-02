@@ -7,6 +7,7 @@ enum ControlPacket {
 
     static let keycodeHome: Int32 = 3
     static let keycodeBack: Int32 = 4
+    static let keycodeEnter: Int32 = 66
     static let keycodeDel: Int32 = 67
     static let keycodeAppSwitch: Int32 = 187
     static let keycodePaste: Int32 = 279

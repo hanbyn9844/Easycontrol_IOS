@@ -39,9 +39,11 @@ struct MainView: View {
     @State private var uploadProgress: Double = 0
     @State private var uploadToken: TransferToken?
     @State private var didAutoStart = false
+    @State private var windowedInputSessionId: String?
 
     var body: some View {
-        GeometryReader { geo in
+        ZStack {
+            GeometryReader { geo in
             ZStack(alignment: .bottom) {
                 adaptiveBackground
                     .ignoresSafeArea()
@@ -88,8 +90,12 @@ struct MainView: View {
                 .padding(.bottom, 32)
 
                 if !sessionManager.windowedSessions.isEmpty {
-                    FloatingWindowsOverlay(containerSize: geo.size)
-                        .transition(.opacity)
+                    FloatingWindowsOverlay(containerSize: geo.size) { targetSession in
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            windowedInputSessionId = targetSession.id
+                        }
+                    }
+                    .transition(.opacity)
                 }
 
                 // Android-style Long-Press Device Action Dialog positioned at press point
@@ -157,6 +163,23 @@ struct MainView: View {
             }
             .coordinateSpace(name: "mainRoot")
             .animation(.spring(response: 0.24, dampingFraction: 0.84), value: actionMenuDevice?.uuid)
+            }
+            .ignoresSafeArea(.keyboard)
+
+            if let inputId = windowedInputSessionId,
+               let inputSession = sessionManager.windowedSessions.first(where: { $0.id == inputId }) {
+                RemoteDockedInputOverlay(session: inputSession) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                        windowedInputSessionId = nil
+                    }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .onChange(of: sessionManager.windowedSessions.map(\.id)) { _, ids in
+            if let inputId = windowedInputSessionId, !ids.contains(inputId) {
+                windowedInputSessionId = nil
+            }
         }
         .onAppear {
             if !didAutoStart {

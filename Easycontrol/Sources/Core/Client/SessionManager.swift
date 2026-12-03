@@ -30,7 +30,7 @@ final class SessionManager: ObservableObject {
 
     private init() {}
 
-    func startSession(for device: Device) {
+    func startSession(for device: Device, sourceDeviceUuid: String? = nil) {
         if let existing = sessions.first(where: { $0.id == device.uuid }) {
             if existing.isWindowed && !existing.isMinimized {
                 bringWindowToFront(uuid: existing.id)
@@ -41,7 +41,7 @@ final class SessionManager: ObservableObject {
             activeSessionId = existing.id
             return
         }
-        let session = RemoteSession(device: device)
+        let session = RemoteSession(device: device, sourceDeviceUuid: sourceDeviceUuid)
         let launchWindowed = !device.isTempDevice && !device.changeToFullOnConnect
         session.isMinimized = false
         session.isWindowed = launchWindowed

@@ -2,7 +2,9 @@ import SwiftUI
 
 struct FloatingWindowsOverlay: View {
     let containerSize: CGSize
+    let onShowInput: (RemoteSession) -> Void
     @ObservedObject private var sessionManager = SessionManager.shared
+    @State private var activeMenuSessionId: String?
 
     var body: some View {
         let windowed = sessionManager.windowedSessions
@@ -11,13 +13,56 @@ struct FloatingWindowsOverlay: View {
                 FloatingSessionWindow(
                     session: session,
                     initialIndex: index,
-                    containerSize: containerSize
+                    containerSize: containerSize,
+                    onOpenMenu: {
+                        sessionManager.bringWindowToFront(uuid: session.id)
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                            activeMenuSessionId = session.id
+                        }
+                    }
                 )
                 .zIndex(Double(index + 1))
+            }
+
+            if let menuId = activeMenuSessionId,
+               let menuSession = windowed.first(where: { $0.id == menuId }) {
+                ZStack {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                                activeMenuSessionId = nil
+                            }
+                        }
+
+                    RemoteControlMenuCard(
+                        session: menuSession,
+                        isWindowMode: true,
+                        onDismiss: {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                                activeMenuSessionId = nil
+                            }
+                        },
+                        onShowInput: {
+                            onShowInput(menuSession)
+                        },
+                        onSelectWindowSession: { target in
+                            activeMenuSessionId = target.id
+                        }
+                    )
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                }
+                .frame(width: containerSize.width, height: containerSize.height)
+                .zIndex(500)
             }
         }
         .frame(width: containerSize.width, height: containerSize.height, alignment: .topLeading)
         .allowsHitTesting(!windowed.isEmpty)
+        .onChange(of: windowed.map(\.id)) { _, ids in
+            if let menuId = activeMenuSessionId, !ids.contains(menuId) {
+                activeMenuSessionId = nil
+            }
+        }
     }
 }
 
@@ -25,6 +70,7 @@ private struct FloatingSessionWindow: View {
     @ObservedObject var session: RemoteSession
     let initialIndex: Int
     let containerSize: CGSize
+    let onOpenMenu: () -> Void
 
     @ObservedObject private var sessionManager = SessionManager.shared
 
@@ -91,37 +137,15 @@ private struct FloatingSessionWindow: View {
                         .onEnded { value in
                             let nextX = min(max(6, origin.x + value.translation.width), max(6, containerSize.width - displayW - 6))
                             let nextY = min(max(8, origin.y + value.translation.height), max(8, containerSize.height - totalH - 8))
-                            origin = CGPoint(x: nextX, y: nextY)
+                            let landed = CGPoint(x: nextX, y: nextY)
+                            origin = landed
+                            session.savedWindowOrigin = landed
                             dragDelta = .zero
                         }
                 )
 
-                Menu {
-                    Button {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                            sessionManager.maximizeSession(uuid: session.id)
-                        }
-                    } label: {
-                        Label(L("全屏显示", "Fullscreen"), systemImage: "square")
-                    }
-
-                    Button {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            sessionManager.minimizeWindow(uuid: session.id)
-                        }
-                    } label: {
-                        Label(L("最小化", "Minimize"), systemImage: "minus")
-                    }
-
-                    Divider()
-
-                    Button(role: .destructive) {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            session.close(userInitiated: true)
-                        }
-                    } label: {
-                        Label(L("断开连接", "Disconnect"), systemImage: "xmark.circle")
-                    }
+                Button {
+                    onOpenMenu()
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .semibold))
@@ -183,6 +207,21 @@ private struct FloatingSessionWindow: View {
                             .multilineTextAlignment(.center)
                     }
                     .padding(8)
+                }
+
+                if let toast = session.toastMessage {
+                    VStack {
+                        Text(toast)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .glassEffect(.regular, in: .capsule)
+                            .environment(\.colorScheme, .dark)
+                            .padding(.top, 8)
+                        Spacer()
+                    }
+                    .transition(.opacity)
                 }
             }
             .frame(width: displayW, height: videoH)
@@ -255,9 +294,17 @@ private struct FloatingSessionWindow: View {
                 let defaultW = min(max(minW, loadPreferredWidth(fallback: containerSize.width * 0.54)), maxW)
                 width = defaultW
                 let step = CGFloat(initialIndex % 4)
-                let startX = min(max(14, containerSize.width - defaultW - 18 - step * 20), max(14, containerSize.width - defaultW - 10))
-                let startY = min(max(78, 86 + step * 34), max(78, containerSize.height - 320))
-                origin = CGPoint(x: startX, y: startY)
+                let fallbackX = min(max(14, containerSize.width - defaultW - 18 - step * 20), max(14, containerSize.width - defaultW - 10))
+                let fallbackY = min(max(78, 86 + step * 34), max(78, containerSize.height - 320))
+                if let saved = session.savedWindowOrigin {
+                    let estH = titleBarHeight + min(defaultW / max(0.25, aspect), maxVideoH) + navH
+                    origin = CGPoint(
+                        x: min(max(6, saved.x), max(6, containerSize.width - defaultW - 6)),
+                        y: min(max(8, saved.y), max(8, containerSize.height - estH - 8))
+                    )
+                } else {
+                    origin = CGPoint(x: fallbackX, y: fallbackY)
+                }
             }
         }
     }
@@ -338,6 +385,7 @@ private struct FloatingSessionWindow: View {
                     .onEnded { _ in
                         resizeStartWidth = nil
                         resizeStartOriginX = nil
+                        session.savedWindowOrigin = origin
                         savePreferredWidth(width)
                     }
             )

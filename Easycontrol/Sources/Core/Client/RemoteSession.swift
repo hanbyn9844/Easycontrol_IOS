@@ -7,6 +7,7 @@ import Combine
 final class RemoteSession: ObservableObject, Identifiable {
     let id: String
     let device: Device
+    let sourceDeviceUuid: String?
 
     @Published var isConnecting = true
     @Published var progressText = "正在连接…"
@@ -19,6 +20,8 @@ final class RemoteSession: ObservableObject, Identifiable {
     @Published var isMinimized: Bool = false
     @Published var isWindowed: Bool = false
     var preferWindowOnRestore: Bool = false
+    var savedFloatingButtonPosition: (xRatio: Double, yRatio: Double, edge: Int)?
+    var savedWindowOrigin: CGPoint?
     @Published var toastMessage: String?
     @Published var activeRouteLabel: String = ""
 
@@ -43,9 +46,10 @@ final class RemoteSession: ObservableObject, Identifiable {
     private nonisolated(unsafe) var isClosed = false
     private let sendQueue = DispatchQueue(label: "easycontrol.session.send", qos: .userInteractive)
 
-    init(device: Device) {
+    init(device: Device, sourceDeviceUuid: String? = nil) {
         self.id = device.uuid
         self.device = device
+        self.sourceDeviceUuid = sourceDeviceUuid
         self.showNavBar = device.showNavBarOnConnect
         self.displayLayer.videoGravity = .resizeAspect
     }
@@ -442,8 +446,9 @@ final class RemoteSession: ObservableObject, Identifiable {
                 var tempMutable = temp
                 tempMutable.startApp = pkg
                 let finalTemp = tempMutable
+                let hostUuid = self.sourceDeviceUuid ?? self.device.uuid
                 Task { @MainActor in
-                    SessionManager.shared.startSession(for: finalTemp)
+                    SessionManager.shared.startSession(for: finalTemp, sourceDeviceUuid: hostUuid)
                 }
             } catch {
                 Task { @MainActor [weak self] in

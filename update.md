@@ -1,5 +1,13 @@
 # 更新记录 (Changelog)
 
+## v1.0.41 (2026-12-03)
+- **小窗 `···` 菜单直接弹出完整浮球功能面板**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)、[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)、[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
+  - 点击小窗右上角 `···` 不再只显示系统简版菜单，而是直接弹出与全屏一致的毛玻璃控制面板：支持 **全屏显示、最小化、随屏旋转、导航栏、背光开关、旋转被控端、输入文本（吸附键盘）、电源按键、分离当前应用投屏、断开连接** 以及多设备会话切换；
+  - 小窗内同步显示操作 Toast 提示，并记忆小窗拖拽/缩放后的位置。
+- **修复分离投屏后悬浮球停留在右中且难以拖动的问题**（[RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift)）：
+  - 贴边收起为竖条状态时扩展为实际 `46×60pt` 隐形触控热区，告别 `12pt` 窄边热区难抓拖的问题，同时在屏幕旋转或尺寸变化时自动贴边校准；
+  - 分离应用投屏自动继承原设备（及最近一次）的悬浮球位置与贴边偏好，并在会话内及全局持久保存拖动结果，不再固定重置到右侧中间。
+
 ## v1.0.40 (2026-12-03)
 - **优化主页设备列表长按拖动排序体验**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
   - **彻底消除拖动卡片「回弹脱离手指」问题**：改用拖拽期间虚拟槽位偏移机制（拖动中不再实时重排底层数组，且将 `.scaleEffect` 移到 `.offset` 之前），使被拖动的卡片全程 1:1 紧贴手指移动，仅由被挤开的相邻卡片平滑滑入空位，松手后再无缝落地提交排序；

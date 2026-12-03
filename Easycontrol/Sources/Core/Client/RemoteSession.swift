@@ -396,7 +396,55 @@ final class RemoteSession: ObservableObject, Identifiable {
     }
 
     func sendPowerToggle() { sendPacket(ControlPacket.powerEvent(mode: -1)) }
-    func sendRotate() { sendPacket(ControlPacket.rotateEvent()) }
+    func sendRotate() {
+        guard isConnected, !isClosed else { return }
+        let initialSize = videoSize
+        let initialIsLandscape = initialSize.width > initialSize.height
+        let targetDevice = stream?.activeDevice ?? device
+        AppLogger.log("Rotate", "Requested rotate startApp='\(device.startApp)' size=\(Int(initialSize.width))x\(Int(initialSize.height)) mode=\(device.usesOpCore ? "OpCore" : "ADB")")
+
+        sendPacket(ControlPacket.rotateEvent())
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, !self.isClosed, self.isConnected else { return }
+            let nowLandscape = self.videoSize.width > self.videoSize.height
+            if nowLandscape != initialIsLandscape {
+                AppLogger.log("Rotate", "rotateEvent() succeeded -> \(Int(self.videoSize.width))x\(Int(self.videoSize.height))")
+                return
+            }
+
+            if !self.device.startApp.isEmpty {
+                let w = Int32(max(128, initialSize.height))
+                let h = Int32(max(128, initialSize.width))
+                AppLogger.log("Rotate", "rotateEvent() unchanged on virtual display, resizing to \(w)x\(h)")
+                self.sendPacket(ControlPacket.changeResolution(width: w, height: h))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                    guard let self, !self.isClosed else { return }
+                    if (self.videoSize.width > self.videoSize.height) == initialIsLandscape {
+                        self.showToast(L("当前应用可能锁定了方向，无法旋转", "Current app may lock orientation"))
+                    }
+                }
+                return
+            }
+
+            AppLogger.log("Rotate", "rotateEvent() unchanged, trying ADB rotation fallback")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                do {
+                    try DeviceOperations(device: targetDevice).rotateDisplayViaAdb(toLandscape: !initialIsLandscape)
+                    AppLogger.log("Rotate", "ADB rotation command executed")
+                } catch {
+                    AppLogger.log("Rotate", "ADB rotation fallback skipped/failed: \(error.localizedDescription)")
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                    guard let self, !self.isClosed else { return }
+                    if (self.videoSize.width > self.videoSize.height) == initialIsLandscape {
+                        AppLogger.log("Rotate", "Screen still unchanged after fallback")
+                        self.showToast(L("当前界面可能锁定了方向，无法旋转", "Current screen may lock orientation"))
+                    }
+                }
+            }
+        }
+    }
     func sendBack() { sendKey(ControlPacket.keycodeBack) }
     func sendHome() { sendKey(ControlPacket.keycodeHome) }
     func sendSwitch() { sendKey(ControlPacket.keycodeAppSwitch) }

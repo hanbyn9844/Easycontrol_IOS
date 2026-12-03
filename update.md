@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.42 (2026-12-03)
+- **修复「旋转被控端」失效或无响应的问题**（[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[DeviceOperations.swift](Easycontrol/Sources/Core/Network/DeviceOperations.swift)）：
+  - **常规镜像模式补强**：发送协议旋转指令 `rotateEvent()` 后，若被控端因自身开启“系统自动旋转”被重力传感器立即拉回或因 Android 14+ 反射兼容性未生效，自动通过 ADB 执行 `settings put system accelerometer_rotation 0; wm user-rotation lock <0|1>` 强制切换横竖屏；
+  - **分离应用投屏独立旋转**：针对单应用虚拟屏无法通过物理屏幕旋转指令横竖切换的问题，发送交换宽高分辨率事件（`changeResolution`），实现单独将分离应用切换为横屏/竖屏；
+  - 若当前前台应用本身锁死竖屏（如桌面、部分社交页面），会弹出 Toast 提示说明原因并记录诊断日志，不再静默无反应。
+
 ## v1.0.41 (2026-12-03)
 - **小窗 `···` 菜单直接弹出完整浮球功能面板**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)、[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)、[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
   - 点击小窗右上角 `···` 不再只显示系统简版菜单，而是直接弹出与全屏一致的毛玻璃控制面板：支持 **全屏显示、最小化、随屏旋转、导航栏、背光开关、旋转被控端、输入文本（吸附键盘）、电源按键、分离当前应用投屏、断开连接** 以及多设备会话切换；

@@ -465,6 +465,19 @@ final class DeviceOperations {
         }
     }
 
+    func rotateDisplayViaAdb(toLandscape: Bool) throws {
+        try withEndpoint { target in
+            guard target.adbPort > 0 && target.adbPort <= 65535 else {
+                throw SocketError.connectionFailed("ADB port unavailable")
+            }
+            let rot = toLandscape ? 1 : 0
+            let cmd = "settings put system accelerometer_rotation 0; wm user-rotation lock \(rot) 2>/dev/null || settings put system user_rotation \(rot)"
+            _ = try runAdbOperation(target: target) { adb in
+                try adb.runAdbCmd(cmd)
+            }
+        }
+    }
+
     func resetResolution() throws {
         try withOpCoreOrAdb(
             opCore: { target in

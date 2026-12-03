@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.40 (2026-12-03)
+- **优化主页设备列表长按拖动排序体验**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
+  - **彻底消除拖动卡片「回弹脱离手指」问题**：改用拖拽期间虚拟槽位偏移机制（拖动中不再实时重排底层数组，且将 `.scaleEffect` 移到 `.offset` 之前），使被拖动的卡片全程 1:1 紧贴手指移动，仅由被挤开的相邻卡片平滑滑入空位，松手后再无缝落地提交排序；
+  - **收紧挤动触发时机至完全重合**：移除了原先提前 `6pt` 的触发偏移，改为拖到与目标卡片中心重合（`draggedMidY` 越过目标槽位中心）时才触发挤动与触觉反馈，避免刚碰到邻卡边缘就过早触发让位。
+
 ## v1.0.39 (2026-12-03)
 - **新增「切后台保留连接」后台保活机制（默认 5 分钟）**：
   - 新增 [BackgroundKeepAlive.swift](Easycontrol/Sources/Models/BackgroundKeepAlive.swift) 并在 [Info.plist](Easycontrol/Info.plist) 开启 `audio` 后台模式：当有设备处于连接状态切入后台时，自动通过 `beginBackgroundTask` 与混音静音保活通道维持 Socket 不断线，回到前台即刻继续控制并刷新最新画面（不打断微信/音乐声音，超时后自动结束保活不耗电）；

@@ -17,8 +17,12 @@ struct MainView: View {
 
     @State private var draggingDeviceId: String?
     @State private var dragStartWindowY: CGFloat = 0
-    @State private var dragSwapAdjustment: CGFloat = 0
     @State private var dragOffsetY: CGFloat = 0
+    @State private var dragStartIndex: Int = 0
+    @State private var dragTargetIndex: Int = 0
+    @State private var dragSnapshotFrames: [CGRect] = []
+    @State private var dragSettling = false
+    @State private var dragGeneration: Int = 0
     @State private var rowFrames: [String: CGRect] = [:]
 
     @State private var openSwipeUuid: String?
@@ -54,8 +58,8 @@ struct MainView: View {
                     } else {
                         ScrollView {
                             VStack(spacing: 14) {
-                                ForEach(store.devices) { device in
-                                    swipeableDeviceRow(device)
+                                ForEach(Array(store.devices.enumerated()), id: \.element.uuid) { index, device in
+                                    swipeableDeviceRow(device, index: index)
                                 }
                             }
                             .padding(.horizontal, 16)
@@ -405,8 +409,9 @@ struct MainView: View {
         }
     }
 
-    private func swipeableDeviceRow(_ device: Device) -> some View {
+    private func swipeableDeviceRow(_ device: Device, index: Int) -> some View {
         let isDraggingThis = draggingDeviceId == device.uuid
+        let isLifted = isDraggingThis && !dragSettling
         let restX: CGFloat = (openSwipeUuid == device.uuid) ? -84 : 0
         let activeDeltaX: CGFloat = (swipeDragUuid == device.uuid) ? swipeDeltaX : 0
         let totalSwipeX = min(10, restX + activeDeltaX)
@@ -441,7 +446,7 @@ struct MainView: View {
                 .padding(.vertical, 2)
             }
 
-            deviceCard(device, isDraggingThis: isDraggingThis)
+            deviceCard(device, isDraggingThis: isLifted)
                 .offset(x: isDraggingThis ? 0 : totalSwipeX)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 12, coordinateSpace: .global)
@@ -519,45 +524,123 @@ struct MainView: View {
                 )
             }
         )
-        .offset(y: isDraggingThis ? dragOffsetY : 0)
-        .scaleEffect(isDraggingThis ? 1.03 : 1.0)
+        .scaleEffect(isLifted ? 1.03 : 1.0)
+        .offset(y: rowVisualOffsetY(for: device, index: index))
         .zIndex(isDraggingThis ? 100 : 0)
     }
 
+    private func rowVisualOffsetY(for device: Device, index: Int) -> CGFloat {
+        guard draggingDeviceId != nil,
+              dragSnapshotFrames.count == store.devices.count else {
+            return 0
+        }
+        if device.uuid == draggingDeviceId {
+            return dragOffsetY
+        }
+        if dragStartIndex < dragTargetIndex,
+           index > dragStartIndex && index <= dragTargetIndex {
+            return dragSnapshotFrames[index - 1].minY - dragSnapshotFrames[index].minY
+        }
+        if dragStartIndex > dragTargetIndex,
+           index >= dragTargetIndex && index < dragStartIndex {
+            return dragSnapshotFrames[index + 1].minY - dragSnapshotFrames[index].minY
+        }
+        return 0
+    }
+
+    private func beginReorder(device: Device, windowY: CGFloat) {
+        if dragSettling {
+            commitReorderAndReset()
+        }
+        withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
+            openSwipeUuid = nil
+        }
+        let orderedFrames = store.devices
+            .compactMap { rowFrames[$0.uuid] }
+            .sorted { $0.minY < $1.minY }
+        guard orderedFrames.count == store.devices.count,
+              let startIdx = store.devices.firstIndex(where: { $0.uuid == device.uuid }) else {
+            return
+        }
+        HapticFeedback.shared.impact(intensity: 0.75, sharpness: 0.55, style: .medium)
+        dragGeneration += 1
+        dragStartWindowY = windowY
+        dragOffsetY = 0
+        dragStartIndex = startIdx
+        dragTargetIndex = startIdx
+        dragSnapshotFrames = orderedFrames
+        dragSettling = false
+        withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
+            draggingDeviceId = device.uuid
+        }
+    }
+
     private func handleReorderChanged(deviceUuid: String, windowY: CGFloat) {
-        let rawOffset = windowY - dragStartWindowY - dragSwapAdjustment
-        dragOffsetY = rawOffset
+        guard draggingDeviceId == deviceUuid, !dragSettling,
+              dragStartIndex < dragSnapshotFrames.count else { return }
 
-        guard let idx = store.devices.firstIndex(where: { $0.uuid == deviceUuid }),
-              let myFrame = rowFrames[deviceUuid] else { return }
-        let draggedMidY = myFrame.midY + rawOffset
+        // Keep the dragged card locked 1:1 to the finger without mutating layout mid-drag
+        let totalOffset = windowY - dragStartWindowY
+        dragOffsetY = totalOffset
 
-        if rawOffset > 0, idx + 1 < store.devices.count {
-            let nextUuid = store.devices[idx + 1].uuid
-            if let nextFrame = rowFrames[nextUuid] {
-                let step = nextFrame.midY - myFrame.midY
-                if step > 10 && draggedMidY > nextFrame.midY - 6 {
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                        store.move(from: IndexSet(integer: idx), to: idx + 2)
-                    }
-                    dragSwapAdjustment += step
-                    dragOffsetY = windowY - dragStartWindowY - dragSwapAdjustment
-                    HapticFeedback.shared.selection()
-                }
+        let draggedMidY = dragSnapshotFrames[dragStartIndex].midY + totalOffset
+        var newTarget = dragTargetIndex
+
+        // Displace a neighbor only once the dragged card fully overlaps its slot center
+        while newTarget + 1 < dragSnapshotFrames.count,
+              draggedMidY >= dragSnapshotFrames[newTarget + 1].midY {
+            newTarget += 1
+        }
+        while newTarget - 1 >= 0,
+              draggedMidY <= dragSnapshotFrames[newTarget - 1].midY {
+            newTarget -= 1
+        }
+
+        if newTarget != dragTargetIndex {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                dragTargetIndex = newTarget
             }
-        } else if rawOffset < 0, idx - 1 >= 0 {
-            let prevUuid = store.devices[idx - 1].uuid
-            if let prevFrame = rowFrames[prevUuid] {
-                let step = myFrame.midY - prevFrame.midY
-                if step > 10 && draggedMidY < prevFrame.midY + 6 {
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                        store.move(from: IndexSet(integer: idx), to: idx - 1)
-                    }
-                    dragSwapAdjustment -= step
-                    dragOffsetY = windowY - dragStartWindowY - dragSwapAdjustment
-                    HapticFeedback.shared.selection()
-                }
+            HapticFeedback.shared.selection()
+        }
+    }
+
+    private func endReorder() {
+        guard draggingDeviceId != nil, !dragSettling else { return }
+        let targetOffset: CGFloat
+        if dragStartIndex < dragSnapshotFrames.count,
+           dragTargetIndex < dragSnapshotFrames.count {
+            targetOffset = dragSnapshotFrames[dragTargetIndex].minY - dragSnapshotFrames[dragStartIndex].minY
+        } else {
+            targetOffset = 0
+        }
+        let gen = dragGeneration
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+            dragOffsetY = targetOffset
+            dragSettling = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            guard dragGeneration == gen, draggingDeviceId != nil else { return }
+            commitReorderAndReset()
+        }
+    }
+
+    private func commitReorderAndReset() {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        tx.animation = nil
+        withTransaction(tx) {
+            if dragStartIndex != dragTargetIndex,
+               dragStartIndex < store.devices.count,
+               dragTargetIndex < store.devices.count {
+                let dest = dragTargetIndex > dragStartIndex ? dragTargetIndex + 1 : dragTargetIndex
+                store.move(from: IndexSet(integer: dragStartIndex), to: dest)
             }
+            draggingDeviceId = nil
+            dragSettling = false
+            dragOffsetY = 0
+            dragStartIndex = 0
+            dragTargetIndex = 0
+            dragSnapshotFrames = []
         }
     }
 
@@ -666,25 +749,13 @@ struct MainView: View {
                             editingDevice = device
                         },
                         onDragBegan: { windowY in
-                            withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
-                                openSwipeUuid = nil
-                            }
-                            HapticFeedback.shared.impact(intensity: 0.75, sharpness: 0.55, style: .medium)
-                            dragStartWindowY = windowY
-                            dragSwapAdjustment = 0
-                            dragOffsetY = 0
-                            withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
-                                draggingDeviceId = device.uuid
-                            }
+                            beginReorder(device: device, windowY: windowY)
                         },
                         onDragChanged: { windowY in
                             handleReorderChanged(deviceUuid: device.uuid, windowY: windowY)
                         },
                         onDragEnded: {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                                dragOffsetY = 0
-                                draggingDeviceId = nil
-                            }
+                            endReorder()
                         }
                     )
                 )
@@ -700,6 +771,13 @@ struct MainView: View {
             CardTouchOverlay(
                 trailingPassthroughWidth: 58,
                 onTap: {
+                    if draggingDeviceId != nil {
+                        if dragSettling {
+                            commitReorderAndReset()
+                        } else {
+                            return
+                        }
+                    }
                     if openSwipeUuid != nil {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                             openSwipeUuid = nil
@@ -709,6 +787,7 @@ struct MainView: View {
                     sessionManager.startSession(for: device)
                 },
                 onLongPress: { globalPt in
+                    guard draggingDeviceId == nil else { return }
                     if openSwipeUuid != nil {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                             openSwipeUuid = nil

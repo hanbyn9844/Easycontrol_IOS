@@ -122,6 +122,7 @@ final class SessionManager: ObservableObject {
         }
         if sessions.isEmpty {
             UIApplication.shared.isIdleTimerDisabled = false
+            BackgroundKeepAlive.shared.stopIfIdle()
         }
     }
 }

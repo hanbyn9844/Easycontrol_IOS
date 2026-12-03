@@ -57,6 +57,19 @@ struct SettingsView: View {
                     .onChange(of: settings.networkRoute) { _, _ in
                         EndpointResolver.shared.invalidateAll()
                     }
+
+                    Picker(selection: $settings.backgroundKeepAlive) {
+                        ForEach(BackgroundKeepAliveOption.allCases, id: \.self) { option in
+                            Text(option.displayTitle).tag(option)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("切后台保留连接", "Background Keep-Alive"))
+                            Text(L("临时切到微信等应用时在限定时间内保持投屏不断开", "Keep connection alive for a few minutes when switching apps"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
                 }
 
                 Section(header: Text(L("网络与密钥", "Network & Keys"))) {

@@ -1,5 +1,14 @@
 # 更新记录 (Changelog)
 
+## v1.0.39 (2026-12-03)
+- **新增「切后台保留连接」后台保活机制（默认 5 分钟）**：
+  - 新增 [BackgroundKeepAlive.swift](Easycontrol/Sources/Models/BackgroundKeepAlive.swift) 并在 [Info.plist](Easycontrol/Info.plist) 开启 `audio` 后台模式：当有设备处于连接状态切入后台时，自动通过 `beginBackgroundTask` 与混音静音保活通道维持 Socket 不断线，回到前台即刻继续控制并刷新最新画面（不打断微信/音乐声音，超时后自动结束保活不耗电）；
+  - 在 [SettingsView.swift](Easycontrol/Sources/Views/SettingsView.swift) 新增 **「切后台保留连接」** 选项（`关闭 / 3 分钟 / 5 分钟 / 10 分钟`）。
+- **修复内网模式下「分离当前应用投屏」报错未配置内网地址**：
+  - 修复 [Device.swift](Easycontrol/Sources/Models/Device.swift) 中 `applyingEndpoint(...)` 在锁死内网路线时把 `lanAddress` 清空，导致后续 `DeviceOperations`（含分离应用探测 `focusedPackage` 与内网直连品牌识别）误报「该设备未配置内网地址」的问题。
+- **优化吸附键盘输入条按钮排版**：
+  - 将「清空」按钮移至输入框右下角（[RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift)），文本模式下底部收敛为紧凑的 `[⌫] [⏎] [逐键] [发送]` 单行排列，彻底消除按钮拥挤与文字换行。
+
 ## v1.0.38 (2026-12-02)
 - **彻底解决窗口 ↔ 全屏来回切换后画面卡死不动问题**（[VideoSurfaceView.swift](Easycontrol/Sources/Views/VideoSurfaceView.swift)、[VideoDecoder.swift](Easycontrol/Sources/Core/Media/VideoDecoder.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)）：
   - **定位根因**：此前由日志确认触控实际已送达被控端（有点击声音），真正卡死的是渲染层——同一个 `AVSampleBufferDisplayLayer` 在主窗口和小窗/全屏弹窗（`fullScreenCover` 独立 `UIWindow`）之间跨窗口迁移父图层时，会断开 CoreAnimation 渲染服务导致后续帧静默冻结；

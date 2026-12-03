@@ -405,6 +405,10 @@ final class RemoteSession: ObservableObject, Identifiable {
         videoDecoder?.attachDisplayLayer(layer)
     }
 
+    func refreshRendererAfterForeground() {
+        videoDecoder?.replayLastKeyFrame()
+    }
+
     func updateAdaptiveRatio(_ ratio: Float) {
         guard ratio > 0 else { return }
         pendingViewportRatio = ratio

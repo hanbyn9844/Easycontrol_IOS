@@ -46,6 +46,7 @@ struct EasycontrolApp: App {
                 .preferredColorScheme(settings.themeMode.colorScheme)
                 .onAppear {
                     settings.applyThemeToWindows()
+                    BackgroundKeepAlive.shared.startMonitoring()
                 }
         }
     }

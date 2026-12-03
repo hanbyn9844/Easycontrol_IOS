@@ -556,8 +556,8 @@ struct RemoteControlView: View {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
                     Picker("", selection: $liveKeyMode) {
-                        Text(L("文本发送", "Send Text")).tag(false)
-                        Text(L("实时键盘（密码/锁屏）", "Live Keys (Password)")).tag(true)
+                        Text(L("文本发送", "Text")).tag(false)
+                        Text(L("实时键盘 (密码)", "Live Keys")).tag(true)
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: liveKeyMode) { _, _ in
@@ -577,75 +577,104 @@ struct RemoteControlView: View {
                     .buttonBorderShape(.circle)
                 }
 
-                TextField(
-                    liveKeyMode
-                        ? L("实时键传已开启：点击输入密码/按键，回车自动确认", "Live key mode on: keystrokes, backspace & Return go straight to phone")
-                        : L("先点选被控端输入框，再输入文本（支持中英文与表情）…", "Tap target field on remote phone, then type text…"),
-                    text: $inputText,
-                    axis: .vertical
-                )
-                .lineLimit(2...4)
-                .focused($isInputFocused)
-                .autocorrectionDisabled(liveKeyMode)
-                .textInputAutocapitalization(liveKeyMode ? .never : .sentences)
-                .padding(12)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8)
-                )
-                .onChange(of: inputText) { _, newValue in
-                    guard liveKeyMode else { return }
-                    handleLiveInputChange(newValue)
+                ZStack(alignment: .bottomTrailing) {
+                    TextField(
+                        liveKeyMode
+                            ? L("实时键传已开启：按键、退格与回车直接传到手机", "Live keys on: keystrokes, Del & Enter go straight to phone")
+                            : L("先点选被控端输入框，再输入文本（支持中英文）…", "Tap remote field first, then type text…"),
+                        text: $inputText,
+                        axis: .vertical
+                    )
+                    .lineLimit(2...4)
+                    .focused($isInputFocused)
+                    .autocorrectionDisabled(liveKeyMode)
+                    .textInputAutocapitalization(liveKeyMode ? .never : .sentences)
+                    .padding(.vertical, 12)
+                    .padding(.leading, 12)
+                    .padding(.trailing, inputText.isEmpty ? 12 : 34)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8)
+                    )
+                    .onChange(of: inputText) { _, newValue in
+                        guard liveKeyMode else { return }
+                        handleLiveInputChange(newValue)
+                    }
+
+                    if !inputText.isEmpty {
+                        Button {
+                            lastLiveText = ""
+                            inputText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundColor(.secondary.opacity(0.85))
+                                .padding(10)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Button {
-                            if liveKeyMode && !inputText.isEmpty {
-                                inputText.removeLast()
-                            } else {
-                                session.sendKey(ControlPacket.keycodeDel)
-                            }
-                        } label: {
-                            Label(L("退格", "Del"), systemImage: "delete.left")
-                                .font(.caption.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
-
-                        Button {
-                            session.sendKey(ControlPacket.keycodeEnter)
-                        } label: {
-                            Label(L("回车", "Enter"), systemImage: "return")
-                                .font(.caption.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
-
-                        if !inputText.isEmpty {
+                    if liveKeyMode {
+                        HStack(spacing: 8) {
                             Button {
-                                lastLiveText = ""
-                                inputText = ""
+                                if !inputText.isEmpty {
+                                    inputText.removeLast()
+                                } else {
+                                    session.sendKey(ControlPacket.keycodeDel)
+                                }
                             } label: {
-                                Label(L("清空", "Clear"), systemImage: "xmark.circle")
-                                    .font(.caption.weight(.medium))
+                                Label(L("退格", "Backspace"), systemImage: "delete.left")
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.roundedRectangle(radius: 12))
+
+                            Button {
+                                session.sendKey(ControlPacket.keycodeEnter)
+                            } label: {
+                                Label(L("回车确认", "Enter"), systemImage: "return")
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glass)
                             .buttonBorderShape(.roundedRectangle(radius: 12))
                         }
+                    } else {
+                        HStack(spacing: 8) {
+                            Button {
+                                session.sendKey(ControlPacket.keycodeDel)
+                            } label: {
+                                Image(systemName: "delete.left")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .frame(width: 30, height: 22)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.roundedRectangle(radius: 12))
 
-                        if !liveKeyMode {
+                            Button {
+                                session.sendKey(ControlPacket.keycodeEnter)
+                            } label: {
+                                Image(systemName: "return")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .frame(width: 30, height: 22)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.roundedRectangle(radius: 12))
+
                             Button {
                                 let textToSend = inputText
                                 inputText = ""
                                 session.sendInputText(textToSend, forceKeyEvents: true)
                             } label: {
                                 Label(L("逐键", "Keys"), systemImage: "keyboard")
-                                    .font(.caption.weight(.medium))
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glass)
@@ -659,7 +688,8 @@ struct RemoteControlView: View {
                                 dismissInputPanel()
                             } label: {
                                 Label(L("发送", "Send"), systemImage: "paperplane.fill")
-                                    .font(.caption.weight(.semibold))
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glassProminent)

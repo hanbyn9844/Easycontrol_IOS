@@ -38,6 +38,24 @@ enum AppThemeMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+enum BackgroundKeepAliveOption: Int, CaseIterable, Codable, Sendable {
+    case off = 0
+    case min3 = 180
+    case min5 = 300
+    case min10 = 600
+
+    var seconds: Int { rawValue }
+
+    var displayTitle: String {
+        switch self {
+        case .off: return L("关闭（切后台即断开）", "Off")
+        case .min3: return L("3 分钟", "3 Minutes")
+        case .min5: return L("5 分钟", "5 Minutes")
+        case .min10: return L("10 分钟", "10 Minutes")
+        }
+    }
+}
+
 enum GlobalNetworkRoute: String, CaseIterable, Codable, Sendable {
     case auto = "auto"
     case lan = "lan"
@@ -99,6 +117,10 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var backgroundKeepAlive: BackgroundKeepAliveOption {
+        didSet { UserDefaults.standard.set(backgroundKeepAlive.rawValue, forKey: "backgroundKeepAliveSeconds") }
+    }
+
     nonisolated static var currentNetworkRoute: GlobalNetworkRoute {
         let raw = UserDefaults.standard.string(forKey: networkRouteKey) ?? GlobalNetworkRoute.auto.rawValue
         return GlobalNetworkRoute(rawValue: raw) ?? .auto
@@ -120,6 +142,8 @@ final class AppSettings: ObservableObject {
         self.networkRoute = GlobalNetworkRoute(rawValue: savedRoute) ?? .auto
         let savedTheme = UserDefaults.standard.string(forKey: "appThemeMode") ?? AppThemeMode.system.rawValue
         self.themeMode = AppThemeMode(rawValue: savedTheme) ?? .system
+        let savedKeepAlive = UserDefaults.standard.object(forKey: "backgroundKeepAliveSeconds") as? Int ?? BackgroundKeepAliveOption.min5.rawValue
+        self.backgroundKeepAlive = BackgroundKeepAliveOption(rawValue: savedKeepAlive) ?? .min5
     }
 
     func applyThemeToWindows() {

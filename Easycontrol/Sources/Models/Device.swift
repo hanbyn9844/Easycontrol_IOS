@@ -130,7 +130,13 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
         copy.address = host
         copy.serverPort = serverPort
         copy.adbPort = adbPort
-        copy.lanAddress = ""
+        if forcedMode == .lan {
+            copy.lanAddress = host
+            copy.lanServerPort = serverPort
+            copy.lanAdbPort = adbPort
+        } else {
+            copy.lanAddress = ""
+        }
         copy.routeMode = forcedMode
         return copy
     }

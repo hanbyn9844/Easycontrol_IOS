@@ -56,6 +56,10 @@
 	<string>用于向被控设备转发麦克风音频</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于通过局域网直连或 ADB 控制远程安卓设备</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

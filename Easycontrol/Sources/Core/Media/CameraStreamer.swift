@@ -11,14 +11,18 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private let captureQueue = DispatchQueue(label: "easycontrol.camera.capture", qos: .userInitiated)
     private let sendQueue = DispatchQueue(label: "easycontrol.camera.send", qos: .userInitiated)
 
+    private var videoOutput: AVCaptureVideoDataOutput?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var rotationObservation: NSKeyValueObservation?
     private var compressionSession: VTCompressionSession?
     private var configSent = false
     private var forceKeyFrame = false
     private var isStopped = false
     private var pendingFrames = 0
     private let pendingLock = NSLock()
-    private var streamWidth: Int32 = 720
-    private var streamHeight: Int32 = 1280
+    private var streamWidth: Int32 = 0
+    private var streamHeight: Int32 = 0
+    private var currentFps: Int32 = 30
 
     init(device: Device, stream: ClientStream, lensFacing: Int) {
         self.device = device
@@ -39,13 +43,27 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         configureAndStart()
     }
 
+    private func pickCaptureDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        let deviceTypes: [AVCaptureDevice.DeviceType] = position == .front
+            ? [.builtInWideAngleCamera, .builtInTrueDepthCamera]
+            : [.builtInWideAngleCamera]
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: deviceTypes,
+            mediaType: .video,
+            position: position
+        )
+        return discovery.devices.first ?? AVCaptureDevice.default(for: .video)
+    }
+
     private func configureAndStart() {
         captureQueue.async { [weak self] in
             guard let self, !self.isStopped else { return }
             let position: AVCaptureDevice.Position = (self.lensFacing == 1) ? .front : .back
-            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
-                    ?? AVCaptureDevice.default(for: .video),
+            guard let camera = self.pickCaptureDevice(position: position),
                   let input = try? AVCaptureDeviceInput(device: camera) else { return }
+
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: nil)
+            self.rotationCoordinator = coordinator
 
             self.captureSession.beginConfiguration()
             self.captureSession.sessionPreset = .hd1280x720
@@ -62,31 +80,59 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             if self.captureSession.canAddOutput(output) {
                 self.captureSession.addOutput(output)
             }
-            if let conn = output.connection(with: .video) {
-                if conn.isVideoRotationAngleSupported(90) {
-                    conn.videoRotationAngle = 90
-                }
-                if self.lensFacing == 1 && conn.isVideoMirroringSupported {
-                    conn.isVideoMirrored = true
-                }
+            self.videoOutput = output
+
+            let initialAngle = coordinator.videoRotationAngleForHorizonLevelCapture
+            self.applyRotationAngle(initialAngle, to: output)
+            if let conn = output.connection(with: .video),
+               self.lensFacing == 1, conn.isVideoMirroringSupported {
+                conn.isVideoMirrored = true
             }
             self.captureSession.commitConfiguration()
 
-            let fps: Int32 = self.device.fluentMode ? 30 : 30
+            self.rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelCapture, options: [.new]) { [weak self] _, change in
+                guard let self, let angle = change.newValue else { return }
+                self.captureQueue.async { [weak self] in
+                    guard let self, !self.isStopped, let out = self.videoOutput else { return }
+                    self.applyRotationAngle(angle, to: out)
+                }
+            }
+
+            let fps: Int32 = 30
+            self.currentFps = fps
             if (try? camera.lockForConfiguration()) != nil {
                 camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
                 camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: fps)
                 camera.unlockForConfiguration()
             }
 
-            self.setupEncoder(width: 720, height: 1280, fps: fps)
+            AppLogger.log("Camera", "Start facing=\(self.lensFacing) angle=\(initialAngle)")
             self.captureSession.startRunning()
         }
     }
 
+    private func applyRotationAngle(_ rawAngle: CGFloat, to output: AVCaptureVideoDataOutput) {
+        guard let conn = output.connection(with: .video) else { return }
+        if conn.isVideoRotationAngleSupported(rawAngle) {
+            conn.videoRotationAngle = rawAngle
+            return
+        }
+        let snapped = CGFloat((((Int(rawAngle.rounded()) + 45) / 90) * 90 % 360 + 360) % 360)
+        if conn.isVideoRotationAngleSupported(snapped) {
+            conn.videoRotationAngle = snapped
+        }
+    }
+
     private func setupEncoder(width: Int32, height: Int32, fps: Int32) {
+        if let old = compressionSession {
+            VTCompressionSessionInvalidate(old)
+            compressionSession = nil
+        }
+        self.configSent = false
+        self.forceKeyFrame = false
         self.streamWidth = width
         self.streamHeight = height
+
         var session: VTCompressionSession?
         let status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
@@ -115,6 +161,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * 2))
         VTCompressionSessionPrepareToEncodeFrames(session)
         self.compressionSession = session
+        AppLogger.log("Camera", "Encoder configured \(width)x\(height) facing=\(lensFacing)")
     }
 
     func requestSyncFrame() {
@@ -124,8 +171,17 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard !isStopped, let session = compressionSession,
+        guard !isStopped,
               let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+
+        // Size encoder to the exact pixel buffer dimensions so hardware rotation never stretches frames
+        let bufW = Int32(CVPixelBufferGetWidth(imageBuffer)) & ~1
+        let bufH = Int32(CVPixelBufferGetHeight(imageBuffer)) & ~1
+        guard bufW > 0, bufH > 0 else { return }
+        if compressionSession == nil || bufW != streamWidth || bufH != streamHeight {
+            setupEncoder(width: bufW, height: bufH, fps: currentFps)
+        }
+        guard let session = compressionSession else { return }
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         var frameProps: [String: Any]? = nil
@@ -167,7 +223,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                     sps: spsData,
                     pps: ppsData
                 )
-                enqueuePacket(startPkt)
+                enqueuePacket(startPkt, critical: true)
             }
         }
 
@@ -194,12 +250,12 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         guard !annexB.isEmpty else { return }
         let ptsUs = Int64(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds * 1_000_000)
         let pkt = ControlPacket.reverseVideoFrame(pts: ptsUs, payload: annexB)
-        enqueuePacket(pkt)
+        enqueuePacket(pkt, critical: false)
     }
 
-    private func enqueuePacket(_ pkt: Data) {
+    private func enqueuePacket(_ pkt: Data, critical: Bool) {
         pendingLock.lock()
-        if pendingFrames >= 3 {
+        if !critical && pendingFrames >= 3 {
             pendingLock.unlock()
             forceKeyFrame = true
             return
@@ -223,6 +279,9 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         isStopped = true
         captureQueue.async { [weak self] in
             guard let self else { return }
+            self.rotationObservation?.invalidate()
+            self.rotationObservation = nil
+            self.rotationCoordinator = nil
             self.captureSession.stopRunning()
             if let session = self.compressionSession {
                 VTCompressionSessionInvalidate(session)

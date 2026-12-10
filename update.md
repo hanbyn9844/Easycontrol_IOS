@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.43 (2026-12-10)
+- **修复前置摄像头转发时画面向左歪斜及拉伸变形的问题**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)）：
+  - **动态匹配硬件传感器方向**：移除原先写死的 `videoRotationAngle = 90`（部分新款 iPhone 前置摄像头竖屏原生即 `0°`，强行再转 `90°` 会导致画面倒向左侧），改用 `AVCaptureDevice.RotationCoordinator.videoRotationAngleForHorizonLevelCapture` 自动对齐当前前后摄传感器朝向，并实时监听设备旋转；
+  - **按真实像素帧尺寸配置编码器**：移除先验写死的 `720×1280` 编码器初始化，改为在首帧到达时按 `CVPixelBuffer` 实际宽高创建（及横竖屏切换时自动重建）`VTCompressionSession`，彻底避免宽高倒置造成的画面拉伸变形，并保证相机流配置包不会被拥塞丢弃。
+
 ## v1.0.42 (2026-12-03)
 - **修复「旋转被控端」失效或无响应的问题**（[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[DeviceOperations.swift](Easycontrol/Sources/Core/Network/DeviceOperations.swift)）：
   - **常规镜像模式补强**：发送协议旋转指令 `rotateEvent()` 后，若被控端因自身开启“系统自动旋转”被重力传感器立即拉回或因 Android 14+ 反射兼容性未生效，自动通过 ADB 执行 `settings put system accelerometer_rotation 0; wm user-rotation lock <0|1>` 强制切换横竖屏；

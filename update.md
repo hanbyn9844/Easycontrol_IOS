@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.44 (2026-12-10)
+- **针对远程微信「打光活体 / 人脸检测」优化摄像头转发链路**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)）：
+  - **锁定白平衡（AWB Lock）保留屏幕闪色偏**：开播后等待环境白平衡收敛（最长 `2s` 兜底）即自动锁定 `whiteBalanceMode = .locked`，防止 iPhone 连续自动白平衡把屏幕红/绿/蓝闪光造成的人脸真实色偏主动抵消，避免微信验活判定「未检测到闪色响应」；
+  - **前置摄像头取消硬编码镜像以对齐 Android 相机 HAL 契约**：与 Android 端原版客户端保持一致（`isVideoMirrored = false`），避免前置镜像导致左右脸光照及动作方向反转；
+  - **外网弱网自适应码率与参考链保护（Need-IDR 门控）**：起始码率下调为自适应 `2Mbps`（阶梯 `500K / 1M / 2M / 4M`），发生丢帧拥塞时立即降档、丢弃残缺 P 帧并限频请求 IDR（`1s` 关键帧间隔），防止外网转发出现花屏或丢掉关键闪光帧；在硬件支持时优先开启更高帧率（最高 `60fps`）以捕捉快速闪光变化。
+
 ## v1.0.43 (2026-12-10)
 - **修复前置摄像头转发时画面向左歪斜及拉伸变形的问题**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)）：
   - **动态匹配硬件传感器方向**：移除原先写死的 `videoRotationAngle = 90`（部分新款 iPhone 前置摄像头竖屏原生即 `0°`，强行再转 `90°` 会导致画面倒向左侧），改用 `AVCaptureDevice.RotationCoordinator.videoRotationAngleForHorizonLevelCapture` 自动对齐当前前后摄传感器朝向，并实时监听设备旋转；

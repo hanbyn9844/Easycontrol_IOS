@@ -11,15 +11,30 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private let captureQueue = DispatchQueue(label: "easycontrol.camera.capture", qos: .userInitiated)
     private let sendQueue = DispatchQueue(label: "easycontrol.camera.send", qos: .userInitiated)
 
+    private var captureDevice: AVCaptureDevice?
     private var videoOutput: AVCaptureVideoDataOutput?
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
+    private var wbObservation: NSKeyValueObservation?
+    private var awbLockWorkItem: DispatchWorkItem?
+    private var awbLocked = false
+
     private var compressionSession: VTCompressionSession?
     private var configSent = false
     private var forceKeyFrame = false
+    private var needIdr = false
+    private var lastSyncReqTime: TimeInterval = 0
     private var isStopped = false
+
     private var pendingFrames = 0
-    private let pendingLock = NSLock()
+    private var droppedFrames: Int64 = 0
+    private var lastWindowDropped: Int64 = 0
+    private var cleanWindows = 0
+    private var windowStartTime: TimeInterval = 0
+    private let stateLock = NSLock()
+
+    private let bitrateSteps: [Int]
+    private var bitrateIndex: Int
     private var streamWidth: Int32 = 0
     private var streamHeight: Int32 = 0
     private var currentFps: Int32 = 30
@@ -28,6 +43,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         self.device = device
         self.stream = stream
         self.lensFacing = lensFacing
+        self.bitrateSteps = device.fluentMode
+            ? [500_000, 1_000_000, 1_500_000, 2_000_000]
+            : [500_000, 1_000_000, 2_000_000, 4_000_000]
+        self.bitrateIndex = device.fluentMode ? 2 : 2
         super.init()
     }
 
@@ -62,6 +81,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             guard let camera = self.pickCaptureDevice(position: position),
                   let input = try? AVCaptureDeviceInput(device: camera) else { return }
 
+            self.captureDevice = camera
             let coordinator = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: nil)
             self.rotationCoordinator = coordinator
 
@@ -84,9 +104,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
             let initialAngle = coordinator.videoRotationAngleForHorizonLevelCapture
             self.applyRotationAngle(initialAngle, to: output)
-            if let conn = output.connection(with: .video),
-               self.lensFacing == 1, conn.isVideoMirroringSupported {
-                conn.isVideoMirrored = true
+            // Keep raw feed unmirrored to match Android Camera2 / VCam HAL contract
+            if let conn = output.connection(with: .video), conn.isVideoMirroringSupported {
+                conn.automaticallyAdjustsVideoMirroring = false
+                conn.isVideoMirrored = false
             }
             self.captureSession.commitConfiguration()
 
@@ -98,16 +119,62 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 }
             }
 
-            let fps: Int32 = 30
+            let fps = self.pickSupportedFps(for: camera, target: self.device.fluentMode ? 30 : 60)
             self.currentFps = fps
             if (try? camera.lockForConfiguration()) != nil {
                 camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
                 camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: fps)
+                if camera.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    camera.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
                 camera.unlockForConfiguration()
             }
 
-            AppLogger.log("Camera", "Start facing=\(self.lensFacing) angle=\(initialAngle)")
+            self.scheduleWhiteBalanceLock(for: camera)
+            self.windowStartTime = ProcessInfo.processInfo.systemUptime
+            AppLogger.log("Camera", "Start facing=\(self.lensFacing) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
             self.captureSession.startRunning()
+        }
+    }
+
+    private func pickSupportedFps(for camera: AVCaptureDevice, target: Int32) -> Int32 {
+        let maxSupported = camera.activeFormat.videoSupportedFrameRateRanges
+            .map { Int32($0.maxFrameRate.rounded(.down)) }
+            .max() ?? 30
+        return max(15, min(target, maxSupported))
+    }
+
+    /// Locks AWB once ambient light stabilizes (2s max fallback) so screen-flash color shifts are preserved for liveness checks.
+    private func scheduleWhiteBalanceLock(for camera: AVCaptureDevice) {
+        let warmupEnd = ProcessInfo.processInfo.systemUptime + 0.65
+        wbObservation = camera.observe(\.isAdjustingWhiteBalance, options: [.new]) { [weak self] dev, change in
+            guard let self, change.newValue == false,
+                  ProcessInfo.processInfo.systemUptime >= warmupEnd else { return }
+            self.captureQueue.async { [weak self] in
+                self?.lockWhiteBalanceIfNeeded(for: dev, reason: "converged")
+            }
+        }
+        let deadlineWork = DispatchWorkItem { [weak self, weak camera] in
+            guard let self, let camera else { return }
+            self.lockWhiteBalanceIfNeeded(for: camera, reason: "deadline")
+        }
+        awbLockWorkItem = deadlineWork
+        captureQueue.asyncAfter(deadline: .now() + 2.0, execute: deadlineWork)
+    }
+
+    private func lockWhiteBalanceIfNeeded(for camera: AVCaptureDevice, reason: String) {
+        guard !isStopped, !awbLocked else { return }
+        awbLocked = true
+        awbLockWorkItem?.cancel()
+        awbLockWorkItem = nil
+        wbObservation?.invalidate()
+        wbObservation = nil
+        if (try? camera.lockForConfiguration()) != nil {
+            if camera.isWhiteBalanceModeSupported(.locked) {
+                camera.whiteBalanceMode = .locked
+                AppLogger.log("Camera", "AWB locked (\(reason))")
+            }
+            camera.unlockForConfiguration()
         }
     }
 
@@ -123,6 +190,20 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
+    private func currentTargetBitrate() -> Int {
+        stateLock.lock()
+        let bps = bitrateSteps[bitrateIndex]
+        stateLock.unlock()
+        return bps
+    }
+
+    private func applyBitrate() {
+        guard let session = compressionSession else { return }
+        let bps = currentTargetBitrate()
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bps))
+        AppLogger.log("Camera", "Adjusted bitrate -> \(bps / 1000)kbps")
+    }
+
     private func setupEncoder(width: Int32, height: Int32, fps: Int32) {
         if let old = compressionSession {
             VTCompressionSessionInvalidate(old)
@@ -130,8 +211,15 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
         self.configSent = false
         self.forceKeyFrame = false
+        self.needIdr = false
         self.streamWidth = width
         self.streamHeight = height
+
+        let sourceAttrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            kCVPixelBufferWidthKey as String: Int(width),
+            kCVPixelBufferHeightKey as String: Int(height)
+        ]
 
         var session: VTCompressionSession?
         let status = VTCompressionSessionCreate(
@@ -140,7 +228,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             height: height,
             codecType: kCMVideoCodecType_H264,
             encoderSpecification: nil,
-            imageBufferAttributes: nil,
+            imageBufferAttributes: sourceAttrs as CFDictionary,
             compressedDataAllocator: nil,
             outputCallback: { outputCallbackRefCon, _, status, _, sampleBuffer in
                 guard status == noErr, let ref = outputCallbackRefCon, let sampleBuffer else { return }
@@ -152,13 +240,13 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         )
         guard status == noErr, let session else { return }
 
-        let bitrate = device.fluentMode ? 2_000_000 : 4_000_000
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrate))
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: currentTargetBitrate()))
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * 2))
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps))
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 1.0))
         VTCompressionSessionPrepareToEncodeFrames(session)
         self.compressionSession = session
         AppLogger.log("Camera", "Encoder configured \(width)x\(height) facing=\(lensFacing)")
@@ -166,7 +254,11 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     func requestSyncFrame() {
         captureQueue.async { [weak self] in
-            self?.forceKeyFrame = true
+            guard let self, !self.isStopped else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - self.lastSyncReqTime >= 0.5 else { return }
+            self.lastSyncReqTime = now
+            self.forceKeyFrame = true
         }
     }
 
@@ -227,6 +319,20 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             }
         }
 
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[CFString: Any]]
+        let notSync = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false
+        let isKeyFrame = !notSync
+
+        stateLock.lock()
+        if needIdr && !isKeyFrame {
+            stateLock.unlock()
+            return
+        }
+        if isKeyFrame {
+            needIdr = false
+        }
+        stateLock.unlock()
+
         guard configSent, let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
         var totalLength = 0
         var dataPointer: UnsafeMutablePointer<Int8>?
@@ -254,24 +360,61 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func enqueuePacket(_ pkt: Data, critical: Bool) {
-        pendingLock.lock()
+        stateLock.lock()
         if !critical && pendingFrames >= 3 {
-            pendingLock.unlock()
-            forceKeyFrame = true
+            droppedFrames += 1
+            needIdr = true
+            stateLock.unlock()
+            requestSyncFrame()
             return
         }
         pendingFrames += 1
-        pendingLock.unlock()
+        stateLock.unlock()
 
         sendQueue.async { [weak self] in
             guard let self else { return }
             defer {
-                self.pendingLock.lock()
+                self.stateLock.lock()
                 self.pendingFrames -= 1
-                self.pendingLock.unlock()
+                self.stateLock.unlock()
             }
             guard !self.isStopped else { return }
             try? self.stream.writeToMain(pkt)
+            self.evaluateBitrateWindow()
+        }
+    }
+
+    private func evaluateBitrateWindow() {
+        let now = ProcessInfo.processInfo.systemUptime
+        var bitrateChanged = false
+
+        stateLock.lock()
+        if now - windowStartTime >= 2.0 {
+            let drops = droppedFrames - lastWindowDropped
+            lastWindowDropped = droppedFrames
+            windowStartTime = now
+            if drops > 0 {
+                cleanWindows = 0
+                if bitrateIndex > 0 {
+                    bitrateIndex -= 1
+                    bitrateChanged = true
+                }
+            } else {
+                cleanWindows += 1
+                if cleanWindows >= 2 && bitrateIndex + 1 < bitrateSteps.count {
+                    cleanWindows = 0
+                    bitrateIndex += 1
+                    bitrateChanged = true
+                }
+            }
+        }
+        stateLock.unlock()
+
+        if bitrateChanged {
+            captureQueue.async { [weak self] in
+                guard let self, !self.isStopped else { return }
+                self.applyBitrate()
+            }
         }
     }
 
@@ -279,9 +422,14 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         isStopped = true
         captureQueue.async { [weak self] in
             guard let self else { return }
+            self.awbLockWorkItem?.cancel()
+            self.awbLockWorkItem = nil
+            self.wbObservation?.invalidate()
+            self.wbObservation = nil
             self.rotationObservation?.invalidate()
             self.rotationObservation = nil
             self.rotationCoordinator = nil
+            self.captureDevice = nil
             self.captureSession.stopRunning()
             if let session = self.compressionSession {
                 VTCompressionSessionInvalidate(session)

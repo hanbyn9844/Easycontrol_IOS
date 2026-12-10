@@ -632,7 +632,7 @@ struct RemoteFilesView: View {
 
                         if let date = entry.modifiedAt {
                             Text("·")
-                            Text(date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour(.twoDigits(defaultDigits: .twoDigits)).minute(.twoDigits)))
+                            Text(date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
                         }
 
                         if let perms = entry.permissions {

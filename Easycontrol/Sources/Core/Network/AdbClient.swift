@@ -1,10 +1,38 @@
 import Foundation
 
 struct RemoteEntry: Identifiable, Hashable {
-    var id: String { name }
+    var id: String { fullPath ?? name }
     let name: String
     let isDirectory: Bool
     let size: Int64
+    var permissions: String? = nil
+    var modifiedAt: Date? = nil
+    var owner: String? = nil
+    var linkTarget: String? = nil
+    var fullPath: String? = nil
+
+    static func formatUnixMode(_ mode: UInt32) -> String {
+        let typeChar: Character
+        switch mode & 0o170000 {
+        case 0o040000: typeChar = "d"
+        case 0o120000: typeChar = "l"
+        case 0o020000: typeChar = "c"
+        case 0o060000: typeChar = "b"
+        case 0o010000: typeChar = "p"
+        case 0o140000: typeChar = "s"
+        default: typeChar = "-"
+        }
+        let bits = [
+            (UInt32(0o400), "r"), (UInt32(0o200), "w"), (UInt32(0o100), "x"),
+            (UInt32(0o040), "r"), (UInt32(0o020), "w"), (UInt32(0o010), "x"),
+            (UInt32(0o004), "r"), (UInt32(0o002), "w"), (UInt32(0o001), "x")
+        ]
+        var str = String(typeChar)
+        for (mask, ch) in bits {
+            str.append((mode & mask) != 0 ? ch : "-")
+        }
+        return str
+    }
 }
 
 private enum AdbProto {
@@ -447,13 +475,20 @@ final class AdbClient: @unchecked Sendable {
             } else if id == "DENT" {
                 let mode = UInt32(bitPattern: try stream.readInt32LittleEndian())
                 let size = Int64(UInt32(bitPattern: try stream.readInt32LittleEndian()))
-                _ = try stream.readInt32LittleEndian() // time
+                let mtime = UInt32(bitPattern: try stream.readInt32LittleEndian())
                 let nameLen = Int(try stream.readInt32LittleEndian())
                 let nameData = try stream.readExact(count: nameLen)
                 let name = String(data: nameData, encoding: .utf8) ?? ""
                 if name != "." && name != ".." {
                     let isDir = (mode & 0o170000) == 0o040000
-                    entries.append(RemoteEntry(name: name, isDirectory: isDir, size: size))
+                    let date = mtime > 0 ? Date(timeIntervalSince1970: TimeInterval(mtime)) : nil
+                    entries.append(RemoteEntry(
+                        name: name,
+                        isDirectory: isDir,
+                        size: size,
+                        permissions: RemoteEntry.formatUnixMode(mode),
+                        modifiedAt: date
+                    ))
                 }
             } else if id == "FAIL" {
                 let errLen = Int(try stream.readInt32LittleEndian())

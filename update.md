@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.46 (2026-12-10)
+- **全面升级远程文件管理与自动 Root 提权支持**（[RemoteFilesView.swift](Easycontrol/Sources/Views/RemoteFilesView.swift)、[RemoteFileSheets.swift](Easycontrol/Sources/Views/RemoteFileSheets.swift)、[DeviceOperations.swift](Easycontrol/Sources/Core/Network/DeviceOperations.swift)、[AdbClient.swift](Easycontrol/Sources/Core/Network/AdbClient.swift)）：
+  - **自动探测并启用 Root 权限**：打开文件浏览时自动检测 `uid=0`（`adb root`）、`su -c` / `su 0`（Magisk / KernelSU）及 OpCore 特权访问能力；支持在右上角权限徽章切换 Root/普通模式或重新探测，使用 Root 权限可直接浏览并读写 `/data`、`/data/data`、`/data/adb`、`/system` 等受保护目录并完整展示权限与修改时间；
+  - **新增底部常用工具栏**：支持 **上一级、新建（文件夹 / 空白文件）、上传到当前目录（支持多选）、粘贴（复制 / 移动剪切板）、多选（全选 / 复制 / 移动 / 批量保存 / 删除确认）、刷新**；
+  - **完善浏览与编辑体验**：新增常用目录快捷跳转栏、可手动输入路径直达、当前挂载剩余空间显示、排序（名称/大小/时间+升降序）与隐藏文件开关、本地过滤 + 子目录深度递归搜索、单项 `···` 与长按上下文菜单（**预览、内置文本编辑器直接修改并写回远端、下载分享、重命名、复制、移动、`chmod` 权限修改、复制路径、属性详情**）。
+
 ## v1.0.45 (2026-12-10)
 - **进一步优化外网远程微信人脸核验（`CameraStreamer.swift`）**：
   - **切换为 `480×640`（`3:4` 竖屏）`30fps` + 低延迟码流阶梯（`450K~1.5M`，起跑 `1.05M`）**：匹配微信竖屏人脸核验 3:4 视野避免被 VCam HAL 中心裁剪掉下巴/额头，同时将外网上行带宽与被控端纯 Java NV12 解码耗时降低 3~6 倍，消除 `ReverseVideoDecode` 队列积压丢帧导致的闪色不同步；

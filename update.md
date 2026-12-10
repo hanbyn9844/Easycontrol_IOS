@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.45 (2026-12-10)
+- **进一步优化外网远程微信人脸核验（`CameraStreamer.swift`）**：
+  - **切换为 `480×640`（`3:4` 竖屏）`30fps` + 低延迟码流阶梯（`450K~1.5M`，起跑 `1.05M`）**：匹配微信竖屏人脸核验 3:4 视野避免被 VCam HAL 中心裁剪掉下巴/额头，同时将外网上行带宽与被控端纯 Java NV12 解码耗时降低 3~6 倍，消除 `ReverseVideoDecode` 队列积压丢帧导致的闪色不同步；
+  - **同步锁定曝光（AE）与白平衡（AWB）+ 转发期自动提亮 iPhone 屏幕**：前摄开启后自动拉高屏幕亮度至 `100%`（关闭相机后自动恢复），等待环境光收敛后同时锁定 AWB 与 AE，防止强闪白/闪彩时相机自动压暗曝光、中和色偏；
+  - **透传源像素色彩矩阵与 Primaries/Transfer 至 H.264 VUI**：确保 Android 解码端精准还原 Full-Range BT.601 色彩幅值。
+
 ## v1.0.44 (2026-12-10)
 - **针对远程微信「打光活体 / 人脸检测」优化摄像头转发链路**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)）：
   - **锁定白平衡（AWB Lock）保留屏幕闪色偏**：开播后等待环境白平衡收敛（最长 `2s` 兜底）即自动锁定 `whiteBalanceMode = .locked`，防止 iPhone 连续自动白平衡把屏幕红/绿/蓝闪光造成的人脸真实色偏主动抵消，避免微信验活判定「未检测到闪色响应」；

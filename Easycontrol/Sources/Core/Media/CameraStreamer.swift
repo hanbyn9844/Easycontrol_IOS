@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import VideoToolbox
+import UIKit
 
 final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let device: Device
@@ -16,8 +17,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var wbObservation: NSKeyValueObservation?
-    private var awbLockWorkItem: DispatchWorkItem?
-    private var awbLocked = false
+    private var aeObservation: NSKeyValueObservation?
+    private var lock3AWorkItem: DispatchWorkItem?
+    private var locked3A = false
+    private var savedBrightness: CGFloat?
 
     private var compressionSession: VTCompressionSession?
     private var configSent = false
@@ -44,9 +47,9 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         self.stream = stream
         self.lensFacing = lensFacing
         self.bitrateSteps = device.fluentMode
-            ? [500_000, 1_000_000, 1_500_000, 2_000_000]
-            : [500_000, 1_000_000, 2_000_000, 4_000_000]
-        self.bitrateIndex = device.fluentMode ? 2 : 2
+            ? [350_000, 600_000, 850_000, 1_200_000]
+            : [450_000, 750_000, 1_050_000, 1_500_000]
+        self.bitrateIndex = device.fluentMode ? 1 : 2
         super.init()
     }
 
@@ -74,7 +77,35 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         return discovery.devices.first ?? AVCaptureDevice.default(for: .video)
     }
 
+    private func boostScreenBrightnessIfFront() {
+        guard lensFacing == 1 else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isStopped,
+                  let screen = UIApplication.shared.connectedScenes
+                    .compactMap({ $0 as? UIWindowScene })
+                    .first?.screen else { return }
+            if screen.brightness < 0.95 {
+                self.savedBrightness = screen.brightness
+                screen.brightness = 1.0
+                AppLogger.log("Camera", "Boosted screen brightness for liveness flash")
+            }
+        }
+    }
+
+    private func restoreScreenBrightness() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let prev = self.savedBrightness else { return }
+            self.savedBrightness = nil
+            if let screen = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first?.screen {
+                screen.brightness = prev
+            }
+        }
+    }
+
     private func configureAndStart() {
+        boostScreenBrightnessIfFront()
         captureQueue.async { [weak self] in
             guard let self, !self.isStopped else { return }
             let position: AVCaptureDevice.Position = (self.lensFacing == 1) ? .front : .back
@@ -86,7 +117,12 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             self.rotationCoordinator = coordinator
 
             self.captureSession.beginConfiguration()
-            self.captureSession.sessionPreset = .hd1280x720
+            // 480x640 (3:4 portrait) matches WeChat preview FOV with minimal WAN latency & Android NV12 overhead
+            if self.captureSession.canSetSessionPreset(.vga640x480) {
+                self.captureSession.sessionPreset = .vga640x480
+            } else {
+                self.captureSession.sessionPreset = .hd1280x720
+            }
             if self.captureSession.canAddInput(input) {
                 self.captureSession.addInput(input)
             }
@@ -119,7 +155,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 }
             }
 
-            let fps = self.pickSupportedFps(for: camera, target: self.device.fluentMode ? 30 : 60)
+            let fps = self.pickSupportedFps(for: camera, target: self.device.fluentMode ? 24 : 30)
             self.currentFps = fps
             if (try? camera.lockForConfiguration()) != nil {
                 camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
@@ -127,10 +163,13 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 if camera.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     camera.whiteBalanceMode = .continuousAutoWhiteBalance
                 }
+                if camera.isExposureModeSupported(.continuousAutoExposure) {
+                    camera.exposureMode = .continuousAutoExposure
+                }
                 camera.unlockForConfiguration()
             }
 
-            self.scheduleWhiteBalanceLock(for: camera)
+            self.schedule3ALock(for: camera)
             self.windowStartTime = ProcessInfo.processInfo.systemUptime
             AppLogger.log("Camera", "Start facing=\(self.lensFacing) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
             self.captureSession.startRunning()
@@ -144,36 +183,47 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         return max(15, min(target, maxSupported))
     }
 
-    /// Locks AWB once ambient light stabilizes (2s max fallback) so screen-flash color shifts are preserved for liveness checks.
-    private func scheduleWhiteBalanceLock(for camera: AVCaptureDevice) {
-        let warmupEnd = ProcessInfo.processInfo.systemUptime + 0.65
-        wbObservation = camera.observe(\.isAdjustingWhiteBalance, options: [.new]) { [weak self] dev, change in
-            guard let self, change.newValue == false,
-                  ProcessInfo.processInfo.systemUptime >= warmupEnd else { return }
+    /// Locks AWB & AE once ambient exposure/balance stabilize (2s max) so WeChat flash colors/brightness are preserved faithfully.
+    private func schedule3ALock(for camera: AVCaptureDevice) {
+        let warmupEnd = ProcessInfo.processInfo.systemUptime + 0.8
+        let checkReady: () -> Void = { [weak self, weak camera] in
+            guard let self, let camera else { return }
+            guard ProcessInfo.processInfo.systemUptime >= warmupEnd,
+                  !camera.isAdjustingWhiteBalance,
+                  !camera.isAdjustingExposure else { return }
             self.captureQueue.async { [weak self] in
-                self?.lockWhiteBalanceIfNeeded(for: dev, reason: "converged")
+                self?.lock3AIfNeeded(for: camera, reason: "converged")
             }
         }
+        wbObservation = camera.observe(\.isAdjustingWhiteBalance, options: [.new]) { _, _ in checkReady() }
+        aeObservation = camera.observe(\.isAdjustingExposure, options: [.new]) { _, _ in checkReady() }
+
         let deadlineWork = DispatchWorkItem { [weak self, weak camera] in
             guard let self, let camera else { return }
-            self.lockWhiteBalanceIfNeeded(for: camera, reason: "deadline")
+            self.lock3AIfNeeded(for: camera, reason: "deadline")
         }
-        awbLockWorkItem = deadlineWork
+        lock3AWorkItem = deadlineWork
         captureQueue.asyncAfter(deadline: .now() + 2.0, execute: deadlineWork)
     }
 
-    private func lockWhiteBalanceIfNeeded(for camera: AVCaptureDevice, reason: String) {
-        guard !isStopped, !awbLocked else { return }
-        awbLocked = true
-        awbLockWorkItem?.cancel()
-        awbLockWorkItem = nil
+    private func lock3AIfNeeded(for camera: AVCaptureDevice, reason: String) {
+        guard !isStopped, !locked3A else { return }
+        locked3A = true
+        lock3AWorkItem?.cancel()
+        lock3AWorkItem = nil
         wbObservation?.invalidate()
         wbObservation = nil
+        aeObservation?.invalidate()
+        aeObservation = nil
+
         if (try? camera.lockForConfiguration()) != nil {
             if camera.isWhiteBalanceModeSupported(.locked) {
                 camera.whiteBalanceMode = .locked
-                AppLogger.log("Camera", "AWB locked (\(reason))")
             }
+            if lensFacing == 1 && camera.isExposureModeSupported(.locked) {
+                camera.exposureMode = .locked
+            }
+            AppLogger.log("Camera", "AWB/AE locked (\(reason))")
             camera.unlockForConfiguration()
         }
     }
@@ -204,7 +254,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         AppLogger.log("Camera", "Adjusted bitrate -> \(bps / 1000)kbps")
     }
 
-    private func setupEncoder(width: Int32, height: Int32, fps: Int32) {
+    private func setupEncoder(width: Int32, height: Int32, fps: Int32, sampleImage: CVImageBuffer) {
         if let old = compressionSession {
             VTCompressionSessionInvalidate(old)
             compressionSession = nil
@@ -247,6 +297,18 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps))
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 1.0))
+
+        // Propagate source CVPixelBuffer color matrix/primaries/transfer so H.264 SPS VUI matches decoded NV12 range
+        if let cp = CVBufferCopyAttachment(sampleImage, kCVImageBufferColorPrimariesKey, nil) {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ColorPrimaries, value: cp)
+        }
+        if let tf = CVBufferCopyAttachment(sampleImage, kCVImageBufferTransferFunctionKey, nil) {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_TransferFunction, value: tf)
+        }
+        if let ym = CVBufferCopyAttachment(sampleImage, kCVImageBufferYCbCrMatrixKey, nil) {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_YCbCrMatrix, value: ym)
+        }
+
         VTCompressionSessionPrepareToEncodeFrames(session)
         self.compressionSession = session
         AppLogger.log("Camera", "Encoder configured \(width)x\(height) facing=\(lensFacing)")
@@ -271,7 +333,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         let bufH = Int32(CVPixelBufferGetHeight(imageBuffer)) & ~1
         guard bufW > 0, bufH > 0 else { return }
         if compressionSession == nil || bufW != streamWidth || bufH != streamHeight {
-            setupEncoder(width: bufW, height: bufH, fps: currentFps)
+            setupEncoder(width: bufW, height: bufH, fps: currentFps, sampleImage: imageBuffer)
         }
         guard let session = compressionSession else { return }
 
@@ -420,12 +482,15 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     func stop() {
         isStopped = true
+        restoreScreenBrightness()
         captureQueue.async { [weak self] in
             guard let self else { return }
-            self.awbLockWorkItem?.cancel()
-            self.awbLockWorkItem = nil
+            self.lock3AWorkItem?.cancel()
+            self.lock3AWorkItem = nil
             self.wbObservation?.invalidate()
             self.wbObservation = nil
+            self.aeObservation?.invalidate()
+            self.aeObservation = nil
             self.rotationObservation?.invalidate()
             self.rotationObservation = nil
             self.rotationCoordinator = nil

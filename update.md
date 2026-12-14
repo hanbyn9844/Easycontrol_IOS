@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.48 (2026-12-14)
+- **摄像头转发升级至 1080p 超清并支持后置自动微距对焦**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[Device.swift](Easycontrol/Sources/Models/Device.swift)）：
+  - **分辨率与编码大幅提质**：超清模式从 `720p` 升级为 `1080p`（`.hd1920x1080`），编码切换为 `H.264 High Profile`（保留零 B 帧低延迟）与 `2.5~10 Mbps` 自适应码流（起跑 `6M`），并放宽关键帧发送缓冲避免误降码率，精细二维码边缘与文字大幅锐化；
+  - **启用后置复合镜头自动微距（Auto Macro）**：后摄超清模式优先选用三摄/双广角复合虚拟相机并对齐 `1x` 焦距（`virtualDeviceSwitchOverVideoZoomFactors`），同时解除近景对焦限制与平滑对焦拖影；近距离扫描电脑或手机屏幕二维码时可自动切换超广角微距对焦，彻底解决 `720p` 单广角镜近拍失焦发糊的问题。
+
 ## v1.0.47 (2026-12-14)
 - **恢复摄像头转发默认「高清 (720p)」并新增画质清晰度切换开关**（[Device.swift](Easycontrol/Sources/Models/Device.swift)、[DeviceDetailView.swift](Easycontrol/Sources/Views/DeviceDetailView.swift)、[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)）：
   - **默认恢复 720p 高清画质（扫码清晰）**：默认切换为 `高清 (720p · 扫码清晰)`，使用 `1280×720`、`1.5~6 Mbps`（起跑 `4M`）及连续自动对焦/自动曝光白平衡，解决先前为外网闪光活体调低到 `480p` 后导致扫描二维码模糊的问题；

@@ -6,14 +6,14 @@ enum CameraRelayQuality: String, CaseIterable, Codable, Sendable {
 
     var displayTitle: String {
         switch self {
-        case .hd: return L("高清 (720p · 扫码清晰)", "HD (720p · Sharp QR)")
+        case .hd: return L("超清 (1080p · 扫码微距)", "FHD (1080p · Macro QR)")
         case .lowLatency: return L("极速 (480p · 低延迟活体)", "Fast (480p · Low Latency)")
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .hd: return L("高清", "HD")
+        case .hd: return L("超清", "FHD")
         case .lowLatency: return L("极速", "Fast")
         }
     }

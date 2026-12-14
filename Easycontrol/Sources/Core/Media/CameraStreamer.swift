@@ -51,8 +51,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         switch device.cameraRelayQuality {
         case .hd:
             self.bitrateSteps = device.fluentMode
-                ? [1_000_000, 1_500_000, 2_500_000, 3_500_000]
-                : [1_500_000, 2_500_000, 4_000_000, 6_000_000]
+                ? [1_500_000, 2_500_000, 4_000_000, 6_000_000]
+                : [2_500_000, 4_000_000, 6_000_000, 10_000_000]
             self.bitrateIndex = 2
         case .lowLatency:
             self.bitrateSteps = device.fluentMode
@@ -76,14 +76,25 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func pickCaptureDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        let deviceTypes: [AVCaptureDevice.DeviceType] = position == .front
-            ? [.builtInWideAngleCamera, .builtInTrueDepthCamera]
-            : [.builtInWideAngleCamera]
+        let deviceTypes: [AVCaptureDevice.DeviceType]
+        if position == .front {
+            deviceTypes = [.builtInWideAngleCamera, .builtInTrueDepthCamera]
+        } else if quality == .hd {
+            // Virtual multi-cameras auto-switch to ultra-wide macro when holding QR codes close
+            deviceTypes = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+        } else {
+            deviceTypes = [.builtInWideAngleCamera]
+        }
         let discovery = AVCaptureDevice.DiscoverySession(
             deviceTypes: deviceTypes,
             mediaType: .video,
             position: position
         )
+        for type in deviceTypes {
+            if let match = discovery.devices.first(where: { $0.deviceType == type }) {
+                return match
+            }
+        }
         return discovery.devices.first ?? AVCaptureDevice.default(for: .video)
     }
 
@@ -127,13 +138,15 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             self.rotationCoordinator = coordinator
 
             self.captureSession.beginConfiguration()
-            if self.quality == .lowLatency, self.captureSession.canSetSessionPreset(.vga640x480) {
-                self.captureSession.sessionPreset = .vga640x480
-            } else {
-                self.captureSession.sessionPreset = .hd1280x720
-            }
             if self.captureSession.canAddInput(input) {
                 self.captureSession.addInput(input)
+            }
+            if self.quality == .lowLatency, self.captureSession.canSetSessionPreset(.vga640x480) {
+                self.captureSession.sessionPreset = .vga640x480
+            } else if self.captureSession.canSetSessionPreset(.hd1920x1080) {
+                self.captureSession.sessionPreset = .hd1920x1080
+            } else if self.captureSession.canSetSessionPreset(.hd1280x720) {
+                self.captureSession.sessionPreset = .hd1280x720
             }
 
             let output = AVCaptureVideoDataOutput()
@@ -166,11 +179,30 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
             let fps = self.pickSupportedFps(for: camera, target: self.device.fluentMode ? 24 : 30)
             self.currentFps = fps
+            var appliedZoom: CGFloat = 1.0
             if (try? camera.lockForConfiguration()) != nil {
                 camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
                 camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: fps)
+                // Virtual ultra-wide + wide cameras expose 1.0 as 0.5x; step to switch-over zoom so FOV is 1x while Auto Macro stays active
+                if self.quality == .hd && self.lensFacing == 0
+                    && camera.isVirtualDevice
+                    && camera.constituentDevices.first?.deviceType == .builtInUltraWideCamera,
+                   let switchFactor = camera.virtualDeviceSwitchOverVideoZoomFactors.first {
+                    let wideZoom = CGFloat(truncating: switchFactor)
+                    let minZoom = max(1.0, camera.minAvailableVideoZoomFactor)
+                    let maxZoom = min(camera.activeFormat.videoMaxZoomFactor, camera.maxAvailableVideoZoomFactor)
+                    let clamped = min(max(minZoom, wideZoom), maxZoom)
+                    camera.videoZoomFactor = clamped
+                    appliedZoom = clamped
+                }
                 if camera.isFocusModeSupported(.continuousAutoFocus) {
                     camera.focusMode = .continuousAutoFocus
+                }
+                if camera.isAutoFocusRangeRestrictionSupported {
+                    camera.autoFocusRangeRestriction = .none
+                }
+                if camera.isSmoothAutoFocusSupported {
+                    camera.isSmoothAutoFocusEnabled = (self.quality == .lowLatency)
                 }
                 if camera.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     camera.whiteBalanceMode = .continuousAutoWhiteBalance
@@ -185,16 +217,16 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 self.schedule3ALock(for: camera)
             }
             self.windowStartTime = ProcessInfo.processInfo.systemUptime
-            AppLogger.log("Camera", "Start facing=\(self.lensFacing) quality=\(self.quality.rawValue) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
+            AppLogger.log("Camera", "Start dev=\(camera.deviceType.rawValue) zoom=\(String(format: "%.1f", appliedZoom)) facing=\(self.lensFacing) quality=\(self.quality.rawValue) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
             self.captureSession.startRunning()
         }
     }
 
     private func pickSupportedFps(for camera: AVCaptureDevice, target: Int32) -> Int32 {
-        let maxSupported = camera.activeFormat.videoSupportedFrameRateRanges
-            .map { Int32($0.maxFrameRate.rounded(.down)) }
-            .max() ?? 30
-        return max(15, min(target, maxSupported))
+        let ranges = camera.activeFormat.videoSupportedFrameRateRanges
+        let minSupported = ranges.map { Int32($0.minFrameRate.rounded(.up)) }.min() ?? 15
+        let maxSupported = ranges.map { Int32($0.maxFrameRate.rounded(.down)) }.max() ?? 30
+        return max(minSupported, min(target, maxSupported))
     }
 
     /// Locks AWB & AE once ambient exposure/balance stabilize (2s max) so WeChat flash colors/brightness are preserved faithfully.
@@ -305,7 +337,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         guard status == noErr, let session else { return }
 
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
+        let profileLevel = (quality == .hd) ? kVTProfileLevel_H264_High_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: profileLevel)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: currentTargetBitrate()))
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
@@ -436,8 +469,9 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func enqueuePacket(_ pkt: Data, critical: Bool) {
+        let maxPending = (quality == .hd) ? 6 : 3
         stateLock.lock()
-        if !critical && pendingFrames >= 3 {
+        if !critical && pendingFrames >= maxPending {
             droppedFrames += 1
             needIdr = true
             stateLock.unlock()

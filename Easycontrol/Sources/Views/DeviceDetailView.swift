@@ -259,6 +259,13 @@ struct DeviceDetailView: View {
                     Toggle(L("监听剪切板", "Sync Clipboard"), isOn: $device.listenClip)
                     if device.isDirectService {
                         Toggle(L("摄像头按需转发", "Camera Relay on Demand"), isOn: $device.cameraRelayOnRunning)
+                        if device.cameraRelayOnRunning {
+                            Picker(L("摄像头转发画质", "Camera Quality"), selection: $device.cameraRelayQuality) {
+                                ForEach(CameraRelayQuality.allCases, id: \.self) { q in
+                                    Text(q.displayTitle).tag(q)
+                                }
+                            }
+                        }
                         Toggle(L("麦克风按需转发", "Microphone Relay on Demand"), isOn: $device.microphoneRelayOnRunning)
                         if device.microphoneRelayOnRunning {
                             Stepper(

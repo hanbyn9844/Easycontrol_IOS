@@ -41,15 +41,25 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var streamWidth: Int32 = 0
     private var streamHeight: Int32 = 0
     private var currentFps: Int32 = 30
+    private let quality: CameraRelayQuality
 
     init(device: Device, stream: ClientStream, lensFacing: Int) {
         self.device = device
         self.stream = stream
         self.lensFacing = lensFacing
-        self.bitrateSteps = device.fluentMode
-            ? [350_000, 600_000, 850_000, 1_200_000]
-            : [450_000, 750_000, 1_050_000, 1_500_000]
-        self.bitrateIndex = device.fluentMode ? 1 : 2
+        self.quality = device.cameraRelayQuality
+        switch device.cameraRelayQuality {
+        case .hd:
+            self.bitrateSteps = device.fluentMode
+                ? [1_000_000, 1_500_000, 2_500_000, 3_500_000]
+                : [1_500_000, 2_500_000, 4_000_000, 6_000_000]
+            self.bitrateIndex = 2
+        case .lowLatency:
+            self.bitrateSteps = device.fluentMode
+                ? [350_000, 600_000, 850_000, 1_200_000]
+                : [450_000, 750_000, 1_050_000, 1_500_000]
+            self.bitrateIndex = device.fluentMode ? 1 : 2
+        }
         super.init()
     }
 
@@ -78,7 +88,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func boostScreenBrightnessIfFront() {
-        guard lensFacing == 1 else { return }
+        guard quality == .lowLatency, lensFacing == 1 else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isStopped,
                   let screen = UIApplication.shared.connectedScenes
@@ -117,8 +127,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             self.rotationCoordinator = coordinator
 
             self.captureSession.beginConfiguration()
-            // 480x640 (3:4 portrait) matches WeChat preview FOV with minimal WAN latency & Android NV12 overhead
-            if self.captureSession.canSetSessionPreset(.vga640x480) {
+            if self.quality == .lowLatency, self.captureSession.canSetSessionPreset(.vga640x480) {
                 self.captureSession.sessionPreset = .vga640x480
             } else {
                 self.captureSession.sessionPreset = .hd1280x720
@@ -160,6 +169,9 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             if (try? camera.lockForConfiguration()) != nil {
                 camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
                 camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: fps)
+                if camera.isFocusModeSupported(.continuousAutoFocus) {
+                    camera.focusMode = .continuousAutoFocus
+                }
                 if camera.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     camera.whiteBalanceMode = .continuousAutoWhiteBalance
                 }
@@ -169,9 +181,11 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 camera.unlockForConfiguration()
             }
 
-            self.schedule3ALock(for: camera)
+            if self.quality == .lowLatency && self.lensFacing == 1 {
+                self.schedule3ALock(for: camera)
+            }
             self.windowStartTime = ProcessInfo.processInfo.systemUptime
-            AppLogger.log("Camera", "Start facing=\(self.lensFacing) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
+            AppLogger.log("Camera", "Start facing=\(self.lensFacing) quality=\(self.quality.rawValue) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
             self.captureSession.startRunning()
         }
     }
@@ -480,7 +494,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
-    func stop() {
+    func stop(sendStopPacket: Bool = true) {
         isStopped = true
         restoreScreenBrightness()
         captureQueue.async { [weak self] in
@@ -500,7 +514,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 VTCompressionSessionInvalidate(session)
                 self.compressionSession = nil
             }
-            if self.configSent {
+            if sendStopPacket && self.configSent {
                 try? self.stream.writeToMain(ControlPacket.reverseVideoStop())
             }
         }

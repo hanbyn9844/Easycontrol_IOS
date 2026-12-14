@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.47 (2026-12-14)
+- **恢复摄像头转发默认「高清 (720p)」并新增画质清晰度切换开关**（[Device.swift](Easycontrol/Sources/Models/Device.swift)、[DeviceDetailView.swift](Easycontrol/Sources/Views/DeviceDetailView.swift)、[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)）：
+  - **默认恢复 720p 高清画质（扫码清晰）**：默认切换为 `高清 (720p · 扫码清晰)`，使用 `1280×720`、`1.5~6 Mbps`（起跑 `4M`）及连续自动对焦/自动曝光白平衡，解决先前为外网闪光活体调低到 `480p` 后导致扫描二维码模糊的问题；
+  - **保留极速低延迟档并支持双入口一键切换**：可在 **设备编辑 → 摄像头转发画质** 预设，也可以在控屏时直接从 **浮球 / 小窗 `···` 控制菜单** 一键实时切换 `高清 (720p)` / `极速 (480p · 低延迟活体)`，切换后无需断开重连，仅重载相机流即时生效。
+
 ## v1.0.46 (2026-12-10)
 - **全面升级远程文件管理与自动 Root 提权支持**（[RemoteFilesView.swift](Easycontrol/Sources/Views/RemoteFilesView.swift)、[RemoteFileSheets.swift](Easycontrol/Sources/Views/RemoteFileSheets.swift)、[DeviceOperations.swift](Easycontrol/Sources/Core/Network/DeviceOperations.swift)、[AdbClient.swift](Easycontrol/Sources/Core/Network/AdbClient.swift)）：
   - **自动探测并启用 Root 权限**：打开文件浏览时自动检测 `uid=0`（`adb root`）、`su -c` / `su 0`（Magisk / KernelSU）及 OpCore 特权访问能力；支持在右上角权限徽章切换 Root/普通模式或重新探测，使用 Root 权限可直接浏览并读写 `/data`、`/data/data`、`/data/adb`、`/system` 等受保护目录并完整展示权限与修改时间；

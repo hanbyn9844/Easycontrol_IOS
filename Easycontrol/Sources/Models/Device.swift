@@ -1,5 +1,24 @@
 import Foundation
 
+enum CameraRelayQuality: String, CaseIterable, Codable, Sendable {
+    case hd = "hd"
+    case lowLatency = "lowLatency"
+
+    var displayTitle: String {
+        switch self {
+        case .hd: return L("高清 (720p · 扫码清晰)", "HD (720p · Sharp QR)")
+        case .lowLatency: return L("极速 (480p · 低延迟活体)", "Fast (480p · Low Latency)")
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .hd: return L("高清", "HD")
+        case .lowLatency: return L("极速", "Fast")
+        }
+    }
+}
+
 enum DeviceRouteMode: String, CaseIterable, Codable, Sendable {
     case followGlobal = "followGlobal"
     case auto = "auto"
@@ -38,6 +57,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
 
     var listenClip: Bool = true
     var cameraRelayOnRunning: Bool = false
+    var cameraRelayQuality: CameraRelayQuality = .hd
     var microphoneRelayOnRunning: Bool = false
     var microphoneRelayGainDb: Int = 0
     var isAudio: Bool = false
@@ -156,6 +176,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
             routeMode: routeMode,
             listenClip: listenClip,
             cameraRelayOnRunning: cameraRelayOnRunning,
+            cameraRelayQuality: cameraRelayQuality,
             microphoneRelayOnRunning: microphoneRelayOnRunning,
             microphoneRelayGainDb: microphoneRelayGainDb,
             isAudio: isAudio,
@@ -198,6 +219,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
         routeMode: DeviceRouteMode = .followGlobal,
         listenClip: Bool,
         cameraRelayOnRunning: Bool,
+        cameraRelayQuality: CameraRelayQuality = .hd,
         microphoneRelayOnRunning: Bool,
         microphoneRelayGainDb: Int,
         isAudio: Bool,
@@ -237,6 +259,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
         self.routeMode = routeMode
         self.listenClip = listenClip
         self.cameraRelayOnRunning = cameraRelayOnRunning
+        self.cameraRelayQuality = cameraRelayQuality
         self.microphoneRelayOnRunning = microphoneRelayOnRunning
         self.microphoneRelayGainDb = microphoneRelayGainDb
         self.isAudio = isAudio
@@ -281,6 +304,7 @@ struct Device: Identifiable, Codable, Equatable, Hashable {
 
         listenClip = try c.decodeIfPresent(Bool.self, forKey: .listenClip) ?? true
         cameraRelayOnRunning = try c.decodeIfPresent(Bool.self, forKey: .cameraRelayOnRunning) ?? false
+        cameraRelayQuality = try c.decodeIfPresent(CameraRelayQuality.self, forKey: .cameraRelayQuality) ?? .hd
         microphoneRelayOnRunning = try c.decodeIfPresent(Bool.self, forKey: .microphoneRelayOnRunning) ?? false
         microphoneRelayGainDb = try c.decodeIfPresent(Int.self, forKey: .microphoneRelayGainDb) ?? 0
         isAudio = try c.decodeIfPresent(Bool.self, forKey: .isAudio) ?? false

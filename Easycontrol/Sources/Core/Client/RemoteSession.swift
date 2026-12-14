@@ -6,7 +6,7 @@ import Combine
 @MainActor
 final class RemoteSession: ObservableObject, Identifiable {
     let id: String
-    let device: Device
+    @Published var device: Device
     let sourceDeviceUuid: String?
 
     @Published var isConnecting = true
@@ -506,15 +506,32 @@ final class RemoteSession: ObservableObject, Identifiable {
         }
     }
 
+    func toggleCameraQuality() {
+        let next: CameraRelayQuality = (device.cameraRelayQuality == .hd) ? .lowLatency : .hd
+        device.cameraRelayQuality = next
+        if !device.isTempDevice, var stored = DeviceStore.shared.device(for: device.uuid) {
+            stored.cameraRelayQuality = next
+            DeviceStore.shared.upsert(stored)
+        }
+        if let existing = cameraStreamer, let stream {
+            let facing = existing.lensFacing
+            existing.stop(sendStopPacket: false)
+            let fresh = CameraStreamer(device: device, stream: stream, lensFacing: facing)
+            cameraStreamer = fresh
+            fresh.start()
+        }
+        showToast(L("摄像头画质：\(next.displayTitle)", "Camera Quality: \(next.displayTitle)"))
+    }
+
     private func handleCameraDemand(open: Bool, facing: Int) {
         guard device.isCameraRelayEnabled, let stream else { return }
         if !open {
-            cameraStreamer?.stop()
+            cameraStreamer?.stop(sendStopPacket: true)
             cameraStreamer = nil
             return
         }
         if let existing = cameraStreamer, existing.lensFacing == facing { return }
-        cameraStreamer?.stop()
+        cameraStreamer?.stop(sendStopPacket: false)
         let streamer = CameraStreamer(device: device, stream: stream, lensFacing: facing)
         cameraStreamer = streamer
         streamer.start()

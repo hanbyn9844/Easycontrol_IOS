@@ -123,6 +123,17 @@ struct RemoteControlMenuCard: View {
                     }
                 }
 
+                if session.device.isCameraRelayEnabled {
+                    menuTile(
+                        icon: session.device.cameraRelayQuality == .hd ? "camera.aperture" : "bolt.horizontal.circle",
+                        title: "\(L("摄像头画质", "Camera"))：\(session.device.cameraRelayQuality.displayTitle)",
+                        glassTint: session.device.cameraRelayQuality == .lowLatency ? Color.orange.opacity(0.55) : Color.blue.opacity(0.55),
+                        centered: true
+                    ) {
+                        session.toggleCameraQuality()
+                    }
+                }
+
                 if session.device.startApp.isEmpty {
                     menuTile(icon: "rectangle.on.rectangle", title: L("分离当前应用投屏", "Cast Current App"), centered: true) {
                         onDismiss()

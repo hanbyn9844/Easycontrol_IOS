@@ -4,7 +4,6 @@ import UIKit
 struct MainView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var store = DeviceStore.shared
-    @ObservedObject private var sessionManager = SessionManager.shared
     @ObservedObject private var settings = AppSettings.shared
 
     @State private var showAddDevice = false
@@ -23,7 +22,7 @@ struct MainView: View {
     @State private var dragSnapshotFrames: [CGRect] = []
     @State private var dragSettling = false
     @State private var dragGeneration: Int = 0
-    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var frameCache = RowFrameCache()
 
     @State private var openSwipeUuid: String?
     @State private var swipeDragUuid: String?
@@ -51,27 +50,25 @@ struct MainView: View {
                 VStack(spacing: 0) {
                     headerBar
 
-                    if !sessionManager.minimizedSessions.isEmpty {
-                        minimizedBar
-                    }
+                    MinimizedSessionsBar()
 
                     if store.devices.isEmpty {
                         emptyState
                     } else {
                         ScrollView {
-                            VStack(spacing: 14) {
+                            LazyVStack(spacing: 14) {
                                 ForEach(Array(store.devices.enumerated()), id: \.element.uuid) { index, device in
                                     swipeableDeviceRow(device, index: index)
                                 }
                             }
+                            .coordinateSpace(name: "deviceList")
                             .padding(.horizontal, 16)
                             .padding(.top, 7)
                             .padding(.bottom, 100)
                         }
-                        .coordinateSpace(name: "deviceList")
                         .scrollDisabled(draggingDeviceId != nil)
                         .onPreferenceChange(DeviceRowFrameKey.self) { frames in
-                            rowFrames = frames
+                            frameCache.frames = frames
                         }
                     }
                 }
@@ -89,14 +86,10 @@ struct MainView: View {
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                 .padding(.bottom, 32)
 
-                if !sessionManager.windowedSessions.isEmpty {
-                    FloatingWindowsOverlay(containerSize: geo.size) { targetSession in
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            windowedInputSessionId = targetSession.id
-                        }
-                    }
-                    .transition(.opacity)
-                }
+                FloatingWindowsHost(
+                    containerSize: geo.size,
+                    windowedInputSessionId: $windowedInputSessionId
+                )
 
                 // Android-style Long-Press Device Action Dialog positioned at press point
                 if let target = actionMenuDevice {
@@ -166,27 +159,25 @@ struct MainView: View {
             }
             .ignoresSafeArea(.keyboard)
 
-            if let inputId = windowedInputSessionId,
-               let inputSession = sessionManager.windowedSessions.first(where: { $0.id == inputId }) {
-                RemoteDockedInputOverlay(session: inputSession) {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                        windowedInputSessionId = nil
+            SessionOverlayAndFullscreenHost(
+                windowedInputSessionId: $windowedInputSessionId,
+                onSessionBoundary: {
+                    if swipeDragUuid != nil || swipeDeltaX != 0 {
+                        swipeDragUuid = nil
+                        swipeDeltaX = 0
+                        triggeredDeepSwipeHaptic = false
+                        triggeredDirectDeleteHaptic = false
+                        HapticFeedback.shared.stopContinuous()
                     }
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .onChange(of: sessionManager.windowedSessions.map(\.id)) { _, ids in
-            if let inputId = windowedInputSessionId, !ids.contains(inputId) {
-                windowedInputSessionId = nil
-            }
+            )
         }
         .onAppear {
             if !didAutoStart {
                 didAutoStart = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                     for dev in store.devices where dev.connectOnStart {
-                        sessionManager.startSession(for: dev)
+                        SessionManager.shared.startSession(for: dev)
                     }
                 }
             }
@@ -219,19 +210,6 @@ struct MainView: View {
                 pushFile(url: url, to: dev)
             }
             .preferredColorScheme(settings.themeMode.colorScheme)
-        }
-        .fullScreenCover(isPresented: Binding(
-            get: { sessionManager.activeSession != nil },
-            set: { presented in
-                if !presented {
-                    sessionManager.activeSessionId = nil
-                }
-            }
-        )) {
-            if let session = sessionManager.activeSession {
-                RemoteControlView(session: session)
-                    .id(session.id)
-            }
         }
         .alert(L("提示", "Notice"), isPresented: Binding(
             get: { statusMessage != nil },
@@ -381,42 +359,6 @@ struct MainView: View {
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 10)
-    }
-
-    private var minimizedBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    ForEach(sessionManager.minimizedSessions) { session in
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(Color.green)
-                                .frame(width: 8, height: 8)
-                            Text(session.displayTitle)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundColor(AppTheme.onBackground)
-                            Button {
-                                session.close(userInitiated: true)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption.bold())
-                                    .foregroundColor(AppTheme.onBackgroundSecond)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
-                        .contentShape(Capsule())
-                        .onTapGesture {
-                            sessionManager.restoreSession(uuid: session.id)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-        }
     }
 
     private var emptyState: some View {
@@ -578,12 +520,17 @@ struct MainView: View {
         withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
             openSwipeUuid = nil
         }
-        let orderedFrames = store.devices
-            .compactMap { rowFrames[$0.uuid] }
-            .sorted { $0.minY < $1.minY }
-        guard orderedFrames.count == store.devices.count,
-              let startIdx = store.devices.firstIndex(where: { $0.uuid == device.uuid }) else {
+        guard let startIdx = store.devices.firstIndex(where: { $0.uuid == device.uuid }),
+              let anchorFrame = frameCache.frames[device.uuid] else {
             return
+        }
+        let pitch = max(44, anchorFrame.height + 14)
+        let orderedFrames: [CGRect] = store.devices.enumerated().map { idx, dev in
+            if let measured = frameCache.frames[dev.uuid] {
+                return measured
+            }
+            let y = anchorFrame.minY + CGFloat(idx - startIdx) * pitch
+            return CGRect(x: anchorFrame.minX, y: y, width: anchorFrame.width, height: anchorFrame.height)
         }
         HapticFeedback.shared.impact(intensity: 0.75, sharpness: 0.55, style: .medium)
         dragGeneration += 1
@@ -807,7 +754,7 @@ struct MainView: View {
                         }
                         return
                     }
-                    sessionManager.startSession(for: device)
+                    SessionManager.shared.startSession(for: device)
                 },
                 onLongPress: { globalPt in
                     guard draggingDeviceId == nil else { return }
@@ -985,6 +932,7 @@ private struct CardTouchOverlay: UIViewRepresentable {
         view.trailingPassthroughWidth = trailingPassthroughWidth
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        tap.delaysTouchesEnded = false
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         longPress.minimumPressDuration = 0.38
 
@@ -1030,6 +978,114 @@ private struct CardTouchOverlay: UIViewRepresentable {
             guard recognizer.state == .began, let view = recognizer.view else { return }
             let pt = recognizer.location(in: view.window)
             onLongPress(pt)
+        }
+    }
+}
+
+private final class RowFrameCache {
+    var frames: [String: CGRect] = [:]
+}
+
+private struct MinimizedSessionsBar: View {
+    @ObservedObject private var sessionManager = SessionManager.shared
+
+    var body: some View {
+        if !sessionManager.minimizedSessions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        ForEach(sessionManager.minimizedSessions) { session in
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 8, height: 8)
+                                Text(session.displayTitle)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundColor(AppTheme.onBackground)
+                                Button {
+                                    session.close(userInitiated: true)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption.bold())
+                                        .foregroundColor(AppTheme.onBackgroundSecond)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .contentShape(Capsule())
+                            .onTapGesture {
+                                sessionManager.restoreSession(uuid: session.id)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+private struct FloatingWindowsHost: View {
+    let containerSize: CGSize
+    @Binding var windowedInputSessionId: String?
+    @ObservedObject private var sessionManager = SessionManager.shared
+
+    var body: some View {
+        if !sessionManager.windowedSessions.isEmpty {
+            FloatingWindowsOverlay(containerSize: containerSize) { targetSession in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    windowedInputSessionId = targetSession.id
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+}
+
+private struct SessionOverlayAndFullscreenHost: View {
+    @Binding var windowedInputSessionId: String?
+    let onSessionBoundary: () -> Void
+    @ObservedObject private var sessionManager = SessionManager.shared
+
+    var body: some View {
+        Group {
+            if let inputId = windowedInputSessionId,
+               let inputSession = sessionManager.windowedSessions.first(where: { $0.id == inputId }) {
+                RemoteDockedInputOverlay(session: inputSession) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                        windowedInputSessionId = nil
+                    }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: sessionManager.windowedSessions.map(\.id)) { _, ids in
+            if let inputId = windowedInputSessionId, !ids.contains(inputId) {
+                windowedInputSessionId = nil
+            }
+        }
+        .onChange(of: sessionManager.activeSessionId) { _, _ in
+            onSessionBoundary()
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { sessionManager.activeSession != nil },
+            set: { presented in
+                if !presented {
+                    sessionManager.activeSessionId = nil
+                }
+            }
+        )) {
+            if let session = sessionManager.activeSession {
+                RemoteControlView(session: session)
+                    .id(session.id)
+            }
         }
     }
 }

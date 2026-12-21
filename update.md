@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.49 (2026-12-21)
+- **修复设备数量较多时进入再退出控屏后列表页短暂划不动的问题**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[MicrophoneRelay.swift](Easycontrol/Sources/Core/Media/MicrophoneRelay.swift)、[RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift)）：
+  - **消除设备列表整表重复重绘与 Preference 反馈循环**：将设备列表 `VStack` 改为按需渲染的 `LazyVStack`，把行坐标空间 `.coordinateSpace(name: "deviceList")` 移入列表内容层使滚动不再触发行框测量，并将行位置缓存由 `@State` 改为引用容器 `RowFrameCache`（仅在长按拖拽排序时按需插值计算屏幕外行位置），同时拆分 `MinimizedSessionsBar` / `FloatingWindowsHost` / `SessionOverlayAndFullscreenHost` 隔离 `SessionManager` 状态订阅，避免进出控屏时全量刷新大量 Liquid Glass 设备卡片与手势覆层；
+  - **退出会话与音频清理移出主线程**：将 `RemoteSession.close()` 中的关闭锁屏/亮屏控制包发送与 Socket/ADB 连接关闭、以及 `MicrophoneRelay.stop()` 中的 `AVAudioEngine.stop()` 移至后台队列异步执行，并在全屏退场方向未变化时跳过冗余窗口方向重排，保证退出返回列表即刻可顺滑滚动。
+
 ## v1.0.48 (2026-12-14)
 - **摄像头转发升级至 1080p 超清并支持后置自动微距对焦**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[Device.swift](Easycontrol/Sources/Models/Device.swift)）：
   - **分辨率与编码大幅提质**：超清模式从 `720p` 升级为 `1080p`（`.hd1920x1080`），编码切换为 `H.264 High Profile`（保留零 B 帧低延迟）与 `2.5~10 Mbps` 自适应码流（起跑 `6M`），并放宽关键帧发送缓冲避免误降码率，精细二维码边缘与文字大幅锐化；

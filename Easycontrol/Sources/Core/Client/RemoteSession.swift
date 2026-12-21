@@ -566,12 +566,18 @@ final class RemoteSession: ObservableObject, Identifiable {
         keepAliveTimer?.invalidate()
         keepAliveTimer = nil
 
+        let closingStream = stream
+        let closePacket: Data?
         if isConnected && !device.isTempDevice {
             if device.lockOnClose {
-                try? stream?.writeToMain(ControlPacket.powerEvent(mode: 0))
+                closePacket = ControlPacket.powerEvent(mode: 0)
             } else if device.lightOnClose {
-                try? stream?.writeToMain(ControlPacket.lightEvent(on: true))
+                closePacket = ControlPacket.lightEvent(on: true)
+            } else {
+                closePacket = nil
             }
+        } else {
+            closePacket = nil
         }
 
         cameraStreamer?.stop()
@@ -582,11 +588,19 @@ final class RemoteSession: ObservableObject, Identifiable {
         videoDecoder = nil
         audioDecoder?.release()
         audioDecoder = nil
-        stream?.close()
         stream = nil
 
         isConnected = false
         isConnecting = false
         SessionManager.shared.removeSession(uuid: id)
+
+        if let closingStream {
+            DispatchQueue.global(qos: .utility).async {
+                if let closePacket {
+                    try? closingStream.writeToMain(closePacket)
+                }
+                closingStream.close()
+            }
+        }
     }
 }

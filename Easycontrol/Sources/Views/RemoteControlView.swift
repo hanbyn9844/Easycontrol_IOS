@@ -130,7 +130,9 @@ struct RemoteControlView: View {
                     morePos = CGPoint(x: x, y: clampedY)
                 }
                 .onDisappear {
-                    OrientationManager.shared.apply(mask: .allButUpsideDown)
+                    if OrientationManager.shared.mask != .allButUpsideDown {
+                        OrientationManager.shared.apply(mask: .allButUpsideDown)
+                    }
                 }
                 .onChange(of: settings.autoRotate) { _, _ in
                     applyControlOrientation()

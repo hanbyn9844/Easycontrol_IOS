@@ -128,10 +128,11 @@ final class MicrophoneRelay: @unchecked Sendable {
 
     func stop() {
         isStopped = true
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
         sendQueue.async { [weak self] in
-            try? self?.stream.writeMicrophoneFrame(Data())
+            guard let self else { return }
+            self.engine.inputNode.removeTap(onBus: 0)
+            self.engine.stop()
+            try? self.stream.writeMicrophoneFrame(Data())
         }
     }
 }

@@ -1,5 +1,9 @@
 # 更新记录 (Changelog)
 
+## v1.0.50 (2026-12-22)
+- **新增设备列表触摸与滚动诊断日志（仅开启诊断日志时记录）**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
+  - 在设备列表 `ScrollView` 上挂载无侵入旁路探针 `ScrollViewTouchProbe`，在开启诊断日志时记录 `UIScrollView` 属性、`contentOffset` 边界、`panGestureRecognizer` 状态、列表触摸按下/滑动/抬起/取消及当前抢占手势的识别器列表，以及卡片点击/长按/横滑/拖拽排序与全屏进出边界日志，用于精准定位拖到底/顶后短暂无法上下滑动的底层原因。
+
 ## v1.0.49 (2026-12-21)
 - **修复设备数量较多时进入再退出控屏后列表页短暂划不动的问题**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[MicrophoneRelay.swift](Easycontrol/Sources/Core/Media/MicrophoneRelay.swift)、[RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift)）：
   - **消除设备列表整表重复重绘与 Preference 反馈循环**：将设备列表 `VStack` 改为按需渲染的 `LazyVStack`，把行坐标空间 `.coordinateSpace(name: "deviceList")` 移入列表内容层使滚动不再触发行框测量，并将行位置缓存由 `@State` 改为引用容器 `RowFrameCache`（仅在长按拖拽排序时按需插值计算屏幕外行位置），同时拆分 `MinimizedSessionsBar` / `FloatingWindowsHost` / `SessionOverlayAndFullscreenHost` 隔离 `SessionManager` 状态订阅，避免进出控屏时全量刷新大量 Liquid Glass 设备卡片与手势覆层；

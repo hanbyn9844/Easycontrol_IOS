@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 struct MainView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -65,6 +66,7 @@ struct MainView: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 7)
                             .padding(.bottom, 100)
+                            .background(ScrollViewTouchProbe(draggingDeviceId: draggingDeviceId, swipeDragUuid: swipeDragUuid))
                         }
                         .scrollDisabled(draggingDeviceId != nil)
                         .onPreferenceChange(DeviceRowFrameKey.self) { frames in
@@ -427,6 +429,7 @@ struct MainView: View {
                                 swipeDragUuid = device.uuid
                                 triggeredDeepSwipeHaptic = false
                                 triggeredDirectDeleteHaptic = false
+                                AppLogger.log("ListTouch", "Swipe locked id=\(device.uuid.prefix(6)) dx=\(Int(value.translation.width)) dy=\(Int(value.translation.height))")
                                 HapticFeedback.shared.prepare()
                             }
                             swipeDeltaX = value.translation.width
@@ -456,6 +459,7 @@ struct MainView: View {
                         }
                         .onEnded { value in
                             guard swipeDragUuid == device.uuid else { return }
+                            AppLogger.log("ListTouch", "Swipe ended id=\(device.uuid.prefix(6)) dx=\(Int(value.translation.width))")
                             let projected = restX + value.translation.width
                             triggeredDeepSwipeHaptic = false
                             triggeredDirectDeleteHaptic = false
@@ -971,10 +975,14 @@ private struct CardTouchOverlay: UIViewRepresentable {
         }
 
         @objc func handleTap() {
+            AppLogger.log("ListTouch", "Card tap")
             onTap()
         }
 
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            if recognizer.state == .began || recognizer.state == .ended || recognizer.state == .cancelled {
+                AppLogger.log("ListTouch", "Card longPress state=\(gestureStateName(recognizer.state))")
+            }
             guard recognizer.state == .began, let view = recognizer.view else { return }
             let pt = recognizer.location(in: view.window)
             onLongPress(pt)
@@ -1071,7 +1079,8 @@ private struct SessionOverlayAndFullscreenHost: View {
                 windowedInputSessionId = nil
             }
         }
-        .onChange(of: sessionManager.activeSessionId) { _, _ in
+        .onChange(of: sessionManager.activeSessionId) { oldVal, newVal in
+            AppLogger.log("ListUI", "activeSessionId \(oldVal?.prefix(6) ?? "nil") -> \(newVal?.prefix(6) ?? "nil")")
             onSessionBoundary()
         }
         .fullScreenCover(isPresented: Binding(
@@ -1147,11 +1156,15 @@ private struct ReorderHandleOverlay: UIViewRepresentable {
         }
 
         @objc func handleTap() {
+            AppLogger.log("ListTouch", "Reorder handle tap")
             onTap()
         }
 
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
             let y = recognizer.location(in: nil).y
+            if recognizer.state != .changed {
+                AppLogger.log("ListTouch", "Reorder longPress state=\(gestureStateName(recognizer.state)) y=\(Int(y))")
+            }
             switch recognizer.state {
             case .began:
                 onDragBegan(y)
@@ -1162,6 +1175,234 @@ private struct ReorderHandleOverlay: UIViewRepresentable {
             default:
                 break
             }
+        }
+    }
+}
+
+private func gestureStateName(_ state: UIGestureRecognizer.State) -> String {
+    switch state {
+    case .possible: return "possible"
+    case .began: return "began"
+    case .changed: return "changed"
+    case .ended: return "ended"
+    case .cancelled: return "cancelled"
+    case .failed: return "failed"
+    @unknown default: return "unknown(\(state.rawValue))"
+    }
+}
+
+private struct ScrollViewTouchProbe: UIViewRepresentable {
+    let draggingDeviceId: String?
+    let swipeDragUuid: String?
+
+    func makeUIView(context: Context) -> ProbeAnchorView {
+        let view = ProbeAnchorView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.onWindowAttach = { anchor in
+            context.coordinator.attachIfNeeded(from: anchor)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeAnchorView, context: Context) {
+        context.coordinator.draggingDeviceId = draggingDeviceId
+        context.coordinator.swipeDragUuid = swipeDragUuid
+        context.coordinator.attachIfNeeded(from: uiView)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    static func dismantleUIView(_ uiView: ProbeAnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class ProbeAnchorView: UIView {
+        var onWindowAttach: ((ProbeAnchorView) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                onWindowAttach?(self)
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var scrollView: UIScrollView?
+        private var probeRecognizer: ListTouchProbeRecognizer?
+        private var scrollEnabledObs: NSKeyValueObservation?
+        private var lastPanLogTime: TimeInterval = 0
+        private var wasOverscrolling = false
+
+        var draggingDeviceId: String?
+        var swipeDragUuid: String?
+
+        func attachIfNeeded(from anchor: UIView) {
+            var cur: UIView? = anchor.superview
+            var found: UIScrollView?
+            while let view = cur {
+                if let sv = view as? UIScrollView {
+                    found = sv
+                    break
+                }
+                cur = view.superview
+            }
+            guard let sv = found else { return }
+            if sv === scrollView { return }
+            detach()
+
+            scrollView = sv
+            let probe = ListTouchProbeRecognizer(coordinator: self)
+            probe.cancelsTouchesInView = false
+            probe.delaysTouchesBegan = false
+            probe.delaysTouchesEnded = false
+            probe.delegate = self
+            sv.addGestureRecognizer(probe)
+            probeRecognizer = probe
+
+            sv.panGestureRecognizer.addTarget(self, action: #selector(onPanChanged(_:)))
+            scrollEnabledObs = sv.observe(\.isScrollEnabled, options: [.new]) { sv, _ in
+                AppLogger.log("ListScroll", "isScrollEnabled -> \(sv.isScrollEnabled)")
+            }
+
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            AppLogger.log("ListScroll", "Attached \(type(of: sv)) scrollEn=\(sv.isScrollEnabled) bounces=\(sv.bounces) alwaysV=\(sv.alwaysBounceVertical) panEn=\(sv.panGestureRecognizer.isEnabled) yRange=\(Int(minY))..\(Int(maxY)) content=\(Int(sv.contentSize.width))x\(Int(sv.contentSize.height)) bounds=\(Int(sv.bounds.width))x\(Int(sv.bounds.height))")
+        }
+
+        func detach() {
+            scrollEnabledObs?.invalidate()
+            scrollEnabledObs = nil
+            if let sv = scrollView {
+                sv.panGestureRecognizer.removeTarget(self, action: #selector(onPanChanged(_:)))
+                if let probe = probeRecognizer {
+                    sv.removeGestureRecognizer(probe)
+                }
+            }
+            probeRecognizer = nil
+            scrollView = nil
+        }
+
+        @objc private func onPanChanged(_ pan: UIPanGestureRecognizer) {
+            guard AppLogger.isEnabled, let sv = scrollView else { return }
+            let y = sv.contentOffset.y
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            let overscrolling = (y < minY - 1 || y > maxY + 1)
+            let now = ProcessInfo.processInfo.systemUptime
+
+            if pan.state == .changed {
+                if !overscrolling && !wasOverscrolling && (now - lastPanLogTime < 0.35) {
+                    return
+                }
+                wasOverscrolling = overscrolling
+            } else {
+                wasOverscrolling = false
+            }
+            lastPanLogTime = now
+
+            let vel = pan.velocity(in: sv)
+            AppLogger.log("ListScroll", "Pan state=\(gestureStateName(pan.state)) offY=\(Int(y)) (\(Int(minY))..\(Int(maxY))) vel=(\(Int(vel.x)),\(Int(vel.y))) decel=\(sv.isDecelerating) drag=\(sv.isDragging) track=\(sv.isTracking)")
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+    }
+
+    final class ListTouchProbeRecognizer: UIGestureRecognizer {
+        private weak var coordinator: Coordinator?
+        private var startPt: CGPoint = .zero
+        private var lastMoveLogTime: TimeInterval = 0
+        private var loggedFirstMove = false
+
+        init(coordinator: Coordinator) {
+            self.coordinator = coordinator
+            super.init(target: nil, action: nil)
+        }
+
+        override func reset() {
+            super.reset()
+            loggedFirstMove = false
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            guard AppLogger.isEnabled, let sv = coordinator?.scrollView, let touch = touches.first else { return }
+            startPt = touch.location(in: sv.window)
+            lastMoveLogTime = ProcessInfo.processInfo.systemUptime
+            loggedFirstMove = false
+
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            AppLogger.log("ListTouch", "Down pt=(\(Int(startPt.x)),\(Int(startPt.y))) offY=\(Int(sv.contentOffset.y)) (\(Int(minY))..\(Int(maxY))) scrollEn=\(sv.isScrollEnabled) panEn=\(sv.panGestureRecognizer.isEnabled) pan=\(gestureStateName(sv.panGestureRecognizer.state)) track=\(sv.isTracking) drag=\(sv.isDragging) decel=\(sv.isDecelerating) dragId=\(coordinator?.draggingDeviceId?.prefix(6) ?? "nil") swipeId=\(coordinator?.swipeDragUuid?.prefix(6) ?? "nil")")
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesMoved(touches, with: event)
+            guard AppLogger.isEnabled, let sv = coordinator?.scrollView, let touch = touches.first else { return }
+            let pt = touch.location(in: sv.window)
+            let dx = pt.x - startPt.x
+            let dy = pt.y - startPt.y
+            let now = ProcessInfo.processInfo.systemUptime
+            let dist = hypot(dx, dy)
+            guard (!loggedFirstMove && dist >= 10) || (now - lastMoveLogTime >= 0.25) else { return }
+            loggedFirstMove = true
+            lastMoveLogTime = now
+
+            let active = activeGestureSummary(in: sv.window, excluding: self)
+            AppLogger.log("ListTouch", "Move d=(\(Int(dx)),\(Int(dy))) offY=\(Int(sv.contentOffset.y)) pan=\(gestureStateName(sv.panGestureRecognizer.state)) track=\(sv.isTracking) drag=\(sv.isDragging) decel=\(sv.isDecelerating) activeGR=[\(active)]")
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesEnded(touches, with: event)
+            logEnd(reason: "Up", touches: touches)
+            state = .failed
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesCancelled(touches, with: event)
+            logEnd(reason: "Cancel", touches: touches)
+            state = .failed
+        }
+
+        private func logEnd(reason: String, touches: Set<UITouch>) {
+            guard AppLogger.isEnabled, let sv = coordinator?.scrollView else { return }
+            let pt = touches.first?.location(in: sv.window) ?? startPt
+            let dx = pt.x - startPt.x
+            let dy = pt.y - startPt.y
+            let active = activeGestureSummary(in: sv.window, excluding: self)
+            AppLogger.log("ListTouch", "\(reason) d=(\(Int(dx)),\(Int(dy))) offY=\(Int(sv.contentOffset.y)) pan=\(gestureStateName(sv.panGestureRecognizer.state)) decel=\(sv.isDecelerating) activeGR=[\(active)]")
+        }
+
+        private func activeGestureSummary(in rootView: UIView?, excluding: UIGestureRecognizer) -> String {
+            guard let rootView else { return "" }
+            var items: [String] = []
+            func walk(_ v: UIView) {
+                if let grs = v.gestureRecognizers {
+                    for gr in grs where gr !== excluding {
+                        if gr.state == .began || gr.state == .changed || gr.state == .ended || gr.state == .failed {
+                            items.append("\(type(of: gr)):\(gestureStateName(gr.state))")
+                        }
+                    }
+                }
+                for sub in v.subviews {
+                    walk(sub)
+                }
+            }
+            walk(rootView)
+            return items.prefix(8).joined(separator: ", ")
         }
     }
 }

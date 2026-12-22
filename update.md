@@ -1,5 +1,8 @@
 # 更新记录 (Changelog)
 
+## v1.0.53 (2026-12-22)
+- **版本号升级与重新打包**：升级版本号至 `v1.0.53`，基于 Linux 环境通过 GitHub Actions 重新构建无签名 IPA。
+
 ## v1.0.52 (2026-12-22)
 - **加宽设备卡片 IP 地址显示区域**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：移除多余占位 `Spacer()`、适当收紧卡片水平内边距与拖拽手柄宽度，并为地址文本提升 `layoutPriority`，让 `192.168.198.205:35992` 等三位网段地址完整显示。
 - **「允许横屏旋转」改为应用全局横竖屏开关**（[EasycontrolApp.swift](Easycontrol/Sources/EasycontrolApp.swift)、[AppSettings.swift](Easycontrol/Sources/Models/AppSettings.swift)、[RemoteControlView.swift](Easycontrol/Sources/Views/RemoteControlView.swift)、[SettingsView.swift](Easycontrol/Sources/Views/SettingsView.swift)、[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)）：应用启动及切换开关时立即同步全局方向掩码（关闭锁定竖屏、开启允许横竖屏），控屏页退出时按当前开关状态恢复方向。

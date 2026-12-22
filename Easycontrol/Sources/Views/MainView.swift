@@ -551,7 +551,7 @@ struct MainView: View {
 
     private func deviceCard(_ device: Device, isDraggingThis: Bool) -> some View {
         let colors = AppTheme.badgeColors(for: device.uuid)
-        return HStack(spacing: 14) {
+        return HStack(spacing: 11) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(colors.bg)
@@ -600,7 +600,7 @@ struct MainView: View {
                 }
 
                 let ep = device.cardDisplayEndpoint(global: settings.networkRoute)
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text(device.usesOpCore ? L("直连", "Direct") : "ADB")
                         .font(.caption.weight(.medium))
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
@@ -621,6 +621,7 @@ struct MainView: View {
                         .foregroundColor(AppTheme.onCardBackgroundSecond)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .layoutPriority(1)
 
                     if device.isCameraRelayEnabled {
                         Image(systemName: "video.fill")
@@ -634,13 +635,12 @@ struct MainView: View {
                     }
                 }
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Image(systemName: isDraggingThis ? "line.3.horizontal" : "slider.horizontal.3")
                 .font(.system(size: 16, weight: isDraggingThis ? .bold : .regular))
                 .foregroundColor(isDraggingThis ? .accentColor : AppTheme.onCardBackgroundSecond)
-                .frame(width: 40, height: 40)
+                .frame(width: 34, height: 40)
                 .contentShape(Rectangle())
                 .overlay(
                     ReorderHandleOverlay(
@@ -665,7 +665,9 @@ struct MainView: View {
                     )
                 )
         }
-        .padding(14)
+        .padding(.leading, 13)
+        .padding(.trailing, 9)
+        .padding(.vertical, 14)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
         .shadow(
             color: .black.opacity(isDraggingThis ? 0.26 : 0.06),

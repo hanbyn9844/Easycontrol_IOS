@@ -130,8 +130,12 @@ struct RemoteControlView: View {
                     morePos = CGPoint(x: x, y: clampedY)
                 }
                 .onDisappear {
-                    if OrientationManager.shared.mask != .allButUpsideDown {
-                        OrientationManager.shared.apply(mask: .allButUpsideDown)
+                    let targetMask: UIInterfaceOrientationMask = settings.autoRotate ? .allButUpsideDown : .portrait
+                    if OrientationManager.shared.mask != targetMask {
+                        OrientationManager.shared.apply(
+                            mask: targetMask,
+                            requestOrientation: settings.autoRotate ? nil : .portrait
+                        )
                     }
                 }
                 .onChange(of: settings.autoRotate) { _, _ in

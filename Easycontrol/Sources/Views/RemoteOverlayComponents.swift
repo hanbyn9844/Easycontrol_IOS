@@ -74,7 +74,7 @@ struct RemoteControlMenuCard: View {
 
                         menuTile(
                             icon: settings.autoRotate ? "arrow.triangle.2.circlepath" : "lock.rotation",
-                            title: L("随屏旋转", "Auto-Rotate"),
+                            title: L("允许横屏", "Landscape"),
                             glassTint: settings.autoRotate ? Color.blue.opacity(0.65) : nil
                         ) {
                             settings.autoRotate.toggle()

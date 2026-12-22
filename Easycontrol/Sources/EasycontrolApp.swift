@@ -4,7 +4,7 @@ import UIKit
 @MainActor
 final class OrientationManager {
     static let shared = OrientationManager()
-    var mask: UIInterfaceOrientationMask = .allButUpsideDown
+    var mask: UIInterfaceOrientationMask = (UserDefaults.standard.object(forKey: "autoRotate") as? Bool ?? true) ? .allButUpsideDown : .portrait
 
     func apply(mask: UIInterfaceOrientationMask, requestOrientation: UIInterfaceOrientationMask? = nil) {
         self.mask = mask
@@ -46,6 +46,10 @@ struct EasycontrolApp: App {
                 .preferredColorScheme(settings.themeMode.colorScheme)
                 .onAppear {
                     settings.applyThemeToWindows()
+                    OrientationManager.shared.apply(
+                        mask: settings.autoRotate ? .allButUpsideDown : .portrait,
+                        requestOrientation: settings.autoRotate ? nil : .portrait
+                    )
                     BackgroundKeepAlive.shared.startMonitoring()
                 }
         }

@@ -15,8 +15,8 @@ struct SettingsView: View {
                 Section(header: Text(L("常规", "General"))) {
                     Toggle(isOn: $settings.autoRotate) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L("自动旋转控制界面", "Auto-Rotate Control View"))
-                            Text(L("关闭时锁定竖屏，不会因横握手机而旋转；开启后随画面与手机方向旋转", "Locks portrait when off; rotates with screen and iPhone when on"))
+                            Text(L("允许横屏旋转", "Allow Landscape Rotation"))
+                            Text(L("关闭时全局锁定竖屏，横握手机也不旋转；开启后全局支持横竖屏", "Locks entire app to portrait when off; allows landscape rotation when on"))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }

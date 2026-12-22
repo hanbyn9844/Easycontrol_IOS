@@ -92,7 +92,13 @@ final class AppSettings: ObservableObject {
     private static let networkRouteKey = "networkRoute"
 
     @Published var autoRotate: Bool {
-        didSet { UserDefaults.standard.set(autoRotate, forKey: "autoRotate") }
+        didSet {
+            UserDefaults.standard.set(autoRotate, forKey: "autoRotate")
+            OrientationManager.shared.apply(
+                mask: autoRotate ? .allButUpsideDown : .portrait,
+                requestOrientation: autoRotate ? nil : .portrait
+            )
+        }
     }
 
     @Published var language: AppLanguage {

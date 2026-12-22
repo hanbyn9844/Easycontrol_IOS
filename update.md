@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.51 (2026-12-22)
+- **移除滚动列表内 SwiftUI `DragGesture`，改为原生 UIKit 水平轻扫识别并增强滚动诊断**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
+  - 根据诊断日志定位到列表滑到底/顶回弹后，多次垂直滑动被 SwiftUI 手势图与 `UIScrollViewPanGestureRecognizer` 的仲裁直接拦截为 `pan=failed`（而右滑、长按正常）；
+  - 将每张设备卡片上的 `.simultaneousGesture(DragGesture(minimumDistance: 12))` 迁入 `CardTouchOverlay` 的原生 `UIPanGestureRecognizer` 中，通过 `gestureRecognizerShouldBegin` 严格仅在横向滑动（`|vx| > |vy| * 1.3`）时介入，垂直滑动直接快速让步不参与 `UIScrollView` 竞争，并完整处理 `.cancelled/.failed` 状态清理；
+  - 若极端情况下仍出现 `pan=failed`，诊断探针会进一步输出 `UIScrollView` 代理及完整手势链状态。
+
 ## v1.0.50 (2026-12-22)
 - **新增设备列表触摸与滚动诊断日志（仅开启诊断日志时记录）**（[MainView.swift](Easycontrol/Sources/Views/MainView.swift)）：
   - 在设备列表 `ScrollView` 上挂载无侵入旁路探针 `ScrollViewTouchProbe`，在开启诊断日志时记录 `UIScrollView` 属性、`contentOffset` 边界、`panGestureRecognizer` 状态、列表触摸按下/滑动/抬起/取消及当前抢占手势的识别器列表，以及卡片点击/长按/横滑/拖拽排序与全屏进出边界日志，用于精准定位拖到底/顶后短暂无法上下滑动的底层原因。

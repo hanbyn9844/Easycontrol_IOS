@@ -415,75 +415,6 @@ struct MainView: View {
 
             deviceCard(device, isDraggingThis: isLifted)
                 .offset(x: isDraggingThis ? 0 : totalSwipeX)
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                        .onChanged { value in
-                            guard draggingDeviceId == nil else { return }
-                            if swipeDragUuid != device.uuid {
-                                guard abs(value.translation.width) > abs(value.translation.height) * 1.3 else { return }
-                                if openSwipeUuid != nil && openSwipeUuid != device.uuid {
-                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                                        openSwipeUuid = nil
-                                    }
-                                }
-                                swipeDragUuid = device.uuid
-                                triggeredDeepSwipeHaptic = false
-                                triggeredDirectDeleteHaptic = false
-                                AppLogger.log("ListTouch", "Swipe locked id=\(device.uuid.prefix(6)) dx=\(Int(value.translation.width)) dy=\(Int(value.translation.height))")
-                                HapticFeedback.shared.prepare()
-                            }
-                            swipeDeltaX = value.translation.width
-                            let projected = restX + value.translation.width
-                            if projected < confirmThreshold {
-                                if !triggeredDeepSwipeHaptic {
-                                    triggeredDeepSwipeHaptic = true
-                                    HapticFeedback.shared.impact(intensity: 0.65, sharpness: 0.55, style: .medium)
-                                }
-                                let progress = Float((-projected + confirmThreshold) / (confirmThreshold - directDeleteThreshold))
-                                HapticFeedback.shared.updateContinuous(progress: progress)
-                                if projected <= directDeleteThreshold {
-                                    if !triggeredDirectDeleteHaptic {
-                                        triggeredDirectDeleteHaptic = true
-                                        HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.9, style: .heavy)
-                                    }
-                                } else {
-                                    triggeredDirectDeleteHaptic = false
-                                }
-                            } else {
-                                if triggeredDeepSwipeHaptic {
-                                    triggeredDeepSwipeHaptic = false
-                                    triggeredDirectDeleteHaptic = false
-                                    HapticFeedback.shared.stopContinuous()
-                                }
-                            }
-                        }
-                        .onEnded { value in
-                            guard swipeDragUuid == device.uuid else { return }
-                            AppLogger.log("ListTouch", "Swipe ended id=\(device.uuid.prefix(6)) dx=\(Int(value.translation.width))")
-                            let projected = restX + value.translation.width
-                            triggeredDeepSwipeHaptic = false
-                            triggeredDirectDeleteHaptic = false
-                            HapticFeedback.shared.stopContinuous()
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                if projected <= directDeleteThreshold {
-                                    openSwipeUuid = nil
-                                    store.delete(device)
-                                } else if projected < confirmThreshold {
-                                    openSwipeUuid = nil
-                                    pendingDeleteDevice = device
-                                } else if projected < -36 {
-                                    if openSwipeUuid != device.uuid {
-                                        HapticFeedback.shared.selection()
-                                    }
-                                    openSwipeUuid = device.uuid
-                                } else {
-                                    openSwipeUuid = nil
-                                }
-                                swipeDragUuid = nil
-                                swipeDeltaX = 0
-                            }
-                        }
-                )
         }
         .background(
             GeometryReader { g in
@@ -744,6 +675,7 @@ struct MainView: View {
         .overlay(
             CardTouchOverlay(
                 trailingPassthroughWidth: 58,
+                canSwipe: { draggingDeviceId == nil },
                 onTap: {
                     if draggingDeviceId != nil {
                         if dragSettling {
@@ -771,6 +703,73 @@ struct MainView: View {
                     HapticFeedback.shared.impact(intensity: 0.75, sharpness: 0.55, style: .medium)
                     actionMenuAnchor = globalPt
                     actionMenuDevice = device
+                },
+                onSwipeBegan: {
+                    if openSwipeUuid != nil && openSwipeUuid != device.uuid {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            openSwipeUuid = nil
+                        }
+                    }
+                    swipeDragUuid = device.uuid
+                    triggeredDeepSwipeHaptic = false
+                    triggeredDirectDeleteHaptic = false
+                    HapticFeedback.shared.prepare()
+                },
+                onSwipeChanged: { dx in
+                    guard draggingDeviceId == nil else { return }
+                    swipeDeltaX = dx
+                    let restX: CGFloat = (openSwipeUuid == device.uuid) ? -84 : 0
+                    let projected = restX + dx
+                    let confirmThreshold: CGFloat = -150
+                    let directDeleteThreshold: CGFloat = -250
+                    if projected < confirmThreshold {
+                        if !triggeredDeepSwipeHaptic {
+                            triggeredDeepSwipeHaptic = true
+                            HapticFeedback.shared.impact(intensity: 0.65, sharpness: 0.55, style: .medium)
+                        }
+                        let progress = Float((-projected + confirmThreshold) / (confirmThreshold - directDeleteThreshold))
+                        HapticFeedback.shared.updateContinuous(progress: progress)
+                        if projected <= directDeleteThreshold {
+                            if !triggeredDirectDeleteHaptic {
+                                triggeredDirectDeleteHaptic = true
+                                HapticFeedback.shared.impact(intensity: 1.0, sharpness: 0.9, style: .heavy)
+                            }
+                        } else {
+                            triggeredDirectDeleteHaptic = false
+                        }
+                    } else if triggeredDeepSwipeHaptic {
+                        triggeredDeepSwipeHaptic = false
+                        triggeredDirectDeleteHaptic = false
+                        HapticFeedback.shared.stopContinuous()
+                    }
+                },
+                onSwipeEnded: { dx in
+                    guard swipeDragUuid == device.uuid else { return }
+                    let restX: CGFloat = (openSwipeUuid == device.uuid) ? -84 : 0
+                    let projected = restX + dx
+                    let confirmThreshold: CGFloat = -150
+                    let directDeleteThreshold: CGFloat = -250
+                    triggeredDeepSwipeHaptic = false
+                    triggeredDirectDeleteHaptic = false
+                    HapticFeedback.shared.stopContinuous()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        if projected <= directDeleteThreshold {
+                            openSwipeUuid = nil
+                            store.delete(device)
+                        } else if projected < confirmThreshold {
+                            openSwipeUuid = nil
+                            pendingDeleteDevice = device
+                        } else if projected < -36 {
+                            if openSwipeUuid != device.uuid {
+                                HapticFeedback.shared.selection()
+                            }
+                            openSwipeUuid = device.uuid
+                        } else {
+                            openSwipeUuid = nil
+                        }
+                        swipeDragUuid = nil
+                        swipeDeltaX = 0
+                    }
                 }
             )
         )
@@ -927,8 +926,12 @@ struct MainView: View {
 
 private struct CardTouchOverlay: UIViewRepresentable {
     let trailingPassthroughWidth: CGFloat
+    let canSwipe: () -> Bool
     let onTap: () -> Void
     let onLongPress: (CGPoint) -> Void
+    let onSwipeBegan: () -> Void
+    let onSwipeChanged: (CGFloat) -> Void
+    let onSwipeEnded: (CGFloat) -> Void
 
     func makeUIView(context: Context) -> PassthroughTouchView {
         let view = PassthroughTouchView()
@@ -939,20 +942,35 @@ private struct CardTouchOverlay: UIViewRepresentable {
         tap.delaysTouchesEnded = false
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         longPress.minimumPressDuration = 0.38
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.delegate = context.coordinator
 
+        context.coordinator.panGesture = pan
         view.addGestureRecognizer(tap)
         view.addGestureRecognizer(longPress)
+        view.addGestureRecognizer(pan)
         return view
     }
 
     func updateUIView(_ uiView: PassthroughTouchView, context: Context) {
         uiView.trailingPassthroughWidth = trailingPassthroughWidth
+        context.coordinator.canSwipe = canSwipe
         context.coordinator.onTap = onTap
         context.coordinator.onLongPress = onLongPress
+        context.coordinator.onSwipeBegan = onSwipeBegan
+        context.coordinator.onSwipeChanged = onSwipeChanged
+        context.coordinator.onSwipeEnded = onSwipeEnded
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onTap: onTap, onLongPress: onLongPress)
+        Coordinator(
+            canSwipe: canSwipe,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            onSwipeBegan: onSwipeBegan,
+            onSwipeChanged: onSwipeChanged,
+            onSwipeEnded: onSwipeEnded
+        )
     }
 
     final class PassthroughTouchView: UIView {
@@ -965,13 +983,40 @@ private struct CardTouchOverlay: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var canSwipe: () -> Bool
         var onTap: () -> Void
         var onLongPress: (CGPoint) -> Void
+        var onSwipeBegan: () -> Void
+        var onSwipeChanged: (CGFloat) -> Void
+        var onSwipeEnded: (CGFloat) -> Void
+        weak var panGesture: UIPanGestureRecognizer?
 
-        init(onTap: @escaping () -> Void, onLongPress: @escaping (CGPoint) -> Void) {
+        init(
+            canSwipe: @escaping () -> Bool,
+            onTap: @escaping () -> Void,
+            onLongPress: @escaping (CGPoint) -> Void,
+            onSwipeBegan: @escaping () -> Void,
+            onSwipeChanged: @escaping (CGFloat) -> Void,
+            onSwipeEnded: @escaping (CGFloat) -> Void
+        ) {
+            self.canSwipe = canSwipe
             self.onTap = onTap
             self.onLongPress = onLongPress
+            self.onSwipeBegan = onSwipeBegan
+            self.onSwipeChanged = onSwipeChanged
+            self.onSwipeEnded = onSwipeEnded
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === panGesture else { return true }
+            guard canSwipe(), let pan = panGesture else { return false }
+            let vel = pan.velocity(in: pan.view?.window)
+            if vel != .zero {
+                return abs(vel.x) > abs(vel.y) * 1.3
+            }
+            let tr = pan.translation(in: pan.view?.window)
+            return abs(tr.x) > abs(tr.y) * 1.3
         }
 
         @objc func handleTap() {
@@ -986,6 +1031,23 @@ private struct CardTouchOverlay: UIViewRepresentable {
             guard recognizer.state == .began, let view = recognizer.view else { return }
             let pt = recognizer.location(in: view.window)
             onLongPress(pt)
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            let dx = recognizer.translation(in: recognizer.view?.window).x
+            switch recognizer.state {
+            case .began:
+                AppLogger.log("ListTouch", "Card horizontal pan began dx=\(Int(dx))")
+                onSwipeBegan()
+                onSwipeChanged(dx)
+            case .changed:
+                onSwipeChanged(dx)
+            case .ended, .cancelled, .failed:
+                AppLogger.log("ListTouch", "Card horizontal pan \(gestureStateName(recognizer.state)) dx=\(Int(dx))")
+                onSwipeEnded(dx)
+            default:
+                break
+            }
         }
     }
 }
@@ -1236,6 +1298,7 @@ private struct ScrollViewTouchProbe: UIViewRepresentable {
         private var scrollEnabledObs: NSKeyValueObservation?
         private var lastPanLogTime: TimeInterval = 0
         private var wasOverscrolling = false
+        var loggedLiveScrollInfo = false
 
         var draggingDeviceId: String?
         var swipeDragUuid: String?
@@ -1271,6 +1334,15 @@ private struct ScrollViewTouchProbe: UIViewRepresentable {
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
             AppLogger.log("ListScroll", "Attached \(type(of: sv)) scrollEn=\(sv.isScrollEnabled) bounces=\(sv.bounces) alwaysV=\(sv.alwaysBounceVertical) panEn=\(sv.panGestureRecognizer.isEnabled) yRange=\(Int(minY))..\(Int(maxY)) content=\(Int(sv.contentSize.width))x\(Int(sv.contentSize.height)) bounds=\(Int(sv.bounds.width))x\(Int(sv.bounds.height))")
+        }
+
+        func logScrollDetailsOnce() {
+            guard !loggedLiveScrollInfo, let sv = scrollView else { return }
+            loggedLiveScrollInfo = true
+            let svDel = sv.delegate.map { "\(type(of: $0))" } ?? "nil"
+            let panDel = sv.panGestureRecognizer.delegate.map { "\(type(of: $0))" } ?? "nil"
+            let svGrs = (sv.gestureRecognizers ?? []).map { "\(type(of: $0)):\($0.isEnabled ? "en" : "dis"):\(gestureStateName($0.state))" }.joined(separator: ",")
+            AppLogger.log("ListScroll", "Info class=\(type(of: sv)) svDel=\(svDel) panDel=\(panDel) bounces=\(sv.bounces) dirLock=\(sv.isDirectionalLockEnabled) svGRs=[\(svGrs)]")
         }
 
         func detach() {
@@ -1340,6 +1412,7 @@ private struct ScrollViewTouchProbe: UIViewRepresentable {
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             super.touchesBegan(touches, with: event)
             guard AppLogger.isEnabled, let sv = coordinator?.scrollView, let touch = touches.first else { return }
+            coordinator?.logScrollDetailsOnce()
             startPt = touch.location(in: sv.window)
             lastMoveLogTime = ProcessInfo.processInfo.systemUptime
             loggedFirstMove = false
@@ -1383,7 +1456,22 @@ private struct ScrollViewTouchProbe: UIViewRepresentable {
             let dx = pt.x - startPt.x
             let dy = pt.y - startPt.y
             let active = activeGestureSummary(in: sv.window, excluding: self)
-            AppLogger.log("ListTouch", "\(reason) d=(\(Int(dx)),\(Int(dy))) offY=\(Int(sv.contentOffset.y)) pan=\(gestureStateName(sv.panGestureRecognizer.state)) decel=\(sv.isDecelerating) activeGR=[\(active)]")
+            let extra = (sv.panGestureRecognizer.state == .failed) ? " svChain=[\(scrollAncestorAndPossibleSummary(from: sv, excluding: self))]" : ""
+            AppLogger.log("ListTouch", "\(reason) d=(\(Int(dx)),\(Int(dy))) offY=\(Int(sv.contentOffset.y)) pan=\(gestureStateName(sv.panGestureRecognizer.state)) decel=\(sv.isDecelerating) activeGR=[\(active)]\(extra)")
+        }
+
+        private func scrollAncestorAndPossibleSummary(from sv: UIScrollView, excluding: UIGestureRecognizer) -> String {
+            var items: [String] = []
+            var cur: UIView? = sv
+            var depth = 0
+            while let v = cur, depth < 5 {
+                for gr in (v.gestureRecognizers ?? []) where gr !== excluding {
+                    items.append("\(depth):\(type(of: gr)):\(gestureStateName(gr.state))")
+                }
+                cur = v.superview
+                depth += 1
+            }
+            return items.prefix(12).joined(separator: ",")
         }
 
         private func activeGestureSummary(in rootView: UIView?, excluding: UIGestureRecognizer) -> String {

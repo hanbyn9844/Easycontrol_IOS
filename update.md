@@ -1,5 +1,12 @@
 # 更新记录 (Changelog)
 
+## v1.0.54 (2026-12-23)
+- **修复应用图标在桌面文件夹内不显示小图标的问题**（[AppIcon.appiconset](Easycontrol/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json)、[build-ipa.yml](.github/workflows/build-ipa.yml)）：
+  - 原先仅配置单一 `1024×1024` 槽位（Single Size），且由 CI 通过 `sips` 从 `icon.webp` 转出带透明通道（RGBA，`color_type=6`）的 PNG，导致打包产物缺失 `20pt / 29pt / 40pt` 等小尺寸与 `60pt@3x`；
+  - 改为显式全尺寸 `All Sizes` 槽位（覆盖 iPhone / iPad 的 `20`、`29`、`40`、`60`、`76`、`83.5` 与 `1024`），全部导出为 **8-bit 不透明 RGB（无 Alpha 通道，`color_type=2`）**；
+  - 移除 CI 中用 `icon.webp` 覆盖图标的步骤，改为强校验所有图标文件存在且均为不透明 RGB，并在打包后输出 `CFBundleIcons` 与产物内 `AppIcon*.png` 清单。
+- **应用图标美化为 iOS 27 Liquid Glass 风格**：保留双手机叠层远控辨识元素，采用蔚蓝至深靛蓝渐变背景、半透明青蓝磨砂后机与珍珠白液态玻璃前机（灵动岛 + 蓝光控制圆点），高对比度且在小尺寸文件夹缩略图下依然清晰锐利。
+
 ## v1.0.53 (2026-12-22)
 - **版本号升级与重新打包**：升级版本号至 `v1.0.53`，基于 Linux 环境通过 GitHub Actions 重新构建无签名 IPA。
 

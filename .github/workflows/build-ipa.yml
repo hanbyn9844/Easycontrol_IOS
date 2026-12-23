@@ -26,18 +26,30 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Prepare AppIcon PNG
+      - name: Verify AppIcon PNGs
         run: |
-          ICON_DIR="Easycontrol/Resources/Assets.xcassets/AppIcon.appiconset"
-          mkdir -p "$ICON_DIR"
-          if command -v sips >/dev/null 2>&1 && [ -f "Easycontrol/Resources/icon.webp" ]; then
-            sips -s format png -z 1024 1024 "Easycontrol/Resources/icon.webp" --out "$ICON_DIR/AppIcon.png" || true
-          fi
-          if [ ! -f "$ICON_DIR/AppIcon.png" ]; then
-            brew install webp
-            dwebp "Easycontrol/Resources/icon.webp" -o "$ICON_DIR/AppIcon.png"
-            sips -z 1024 1024 "$ICON_DIR/AppIcon.png"
-          fi
+          python3 - <<'EOF'
+          import json, os, struct
+          icon_dir = "Easycontrol/Resources/Assets.xcassets/AppIcon.appiconset"
+          with open(os.path.join(icon_dir, "Contents.json"), "r", encoding="utf-8") as f:
+              data = json.load(f)
+          checked = set()
+          for entry in data.get("images", []):
+              fn = entry.get("filename")
+              assert fn, f"Empty filename in Contents.json: {entry}"
+              if fn in checked:
+                  continue
+              checked.add(fn)
+              path = os.path.join(icon_dir, fn)
+              assert os.path.isfile(path), f"Missing icon file: {path}"
+              with open(path, "rb") as img:
+                  assert img.read(8) == b"\x89PNG\r\n\x1a\n", f"Not a PNG: {fn}"
+                  ln, ctype = struct.unpack(">I4s", img.read(8))
+                  assert ctype == b"IHDR", f"Missing IHDR in {fn}"
+                  w, h, bd, ct = struct.unpack(">IIBB", img.read(10))
+                  assert bd == 8 and ct == 2, f"{fn} must be 8-bit opaque RGB (ct=2), got bd={bd} ct={ct}"
+              print(f"OK {fn}: {w}x{h} RGB (opaque)")
+          EOF
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -69,14 +81,19 @@ jobs:
           mkdir -p build/Payload
           cp -R "build/Easycontrol.xcarchive/Products/Applications/Easycontrol.app" build/Payload/
           python3 - <<'EOF'
-          import plistlib, sys
-          with open("build/Payload/Easycontrol.app/Info.plist", "rb") as f:
+          import os, plistlib, sys
+          app_dir = "build/Payload/Easycontrol.app"
+          with open(os.path.join(app_dir, "Info.plist"), "rb") as f:
               info = plistlib.load(f)
-          for k in ["CFBundleShortVersionString", "CFBundleVersion", "BuildTime", "BuildCommit", "UILaunchStoryboardName", "NSCameraUsageDescription"]:
+          for k in ["CFBundleShortVersionString", "CFBundleVersion", "BuildTime", "BuildCommit", "UILaunchStoryboardName", "NSCameraUsageDescription", "CFBundleIcons", "CFBundleIcons~ipad"]:
               print(f"{k}: {info.get(k)}")
+          icon_files = sorted(fn for fn in os.listdir(app_dir) if fn.startswith("AppIcon") and fn.endswith(".png"))
+          print("Bundled AppIcon PNGs:", icon_files)
           assert info.get("UILaunchStoryboardName") == "LaunchScreen", "Missing UILaunchStoryboardName"
           assert info.get("BuildTime") not in (None, "", "LocalDev"), "BuildTime not injected"
           assert info.get("BuildCommit") not in (None, "", "dev"), "BuildCommit not injected"
+          assert info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName") == "AppIcon", "Missing CFBundleIconName"
+          assert len(icon_files) > 0, "No AppIcon PNGs bundled"
           EOF
           SHORT_VER=$(python3 -c 'import plistlib; print(plistlib.load(open("build/Payload/Easycontrol.app/Info.plist","rb"))["CFBundleShortVersionString"])')
           IPA_NAME="Easycontrol-v${SHORT_VER}-b${GITHUB_RUN_NUMBER}.ipa"

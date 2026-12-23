@@ -12,12 +12,12 @@
 ## 1. 项目当前最新状态与已实现的功能
 
 ### 1.1 版本现状
-- **当前磁盘版本**：`v1.0.54`（正在推进：修复桌面文件夹内无小图标问题 + 美化为 iOS 27 Liquid Glass 风格全尺寸不透明 RGB 图标）。
-- **上一个已完成下载校验的版本**：`v1.0.53 (61)`
-  - Commit：`06be681`
-  - GitHub Actions Run ID：`51141396874`（`build-ipa` 成功，耗时 `7m11s`）
-  - BuildTime：`2026-12-23 02:57:55 (+08:00)`
-  - 产物文件名：`Easycontrol-v1.0.53-b61.ipa`（`970180` bytes）
+- **当前已完成下载校验的版本**：`v1.0.54 (62)`
+  - Commit：`cff944f`
+  - GitHub Actions Run ID：`51351794294`（`build-ipa` 成功，耗时 `9m13s`）
+  - BuildTime：`2026-12-23 22:13:50 (+08:00)`
+  - 产物文件名：`Easycontrol-v1.0.54-b62.ipa`（`1,631,539` bytes；`Assets.car` 由 `108,968` 增至 `720,952` bytes，含全尺寸 iOS 27 Liquid Glass 图标）
+- **上一个版本**：`v1.0.53 (61)`（commit `06be681`，Run ID `51141396874`，`Easycontrol-v1.0.53-b61.ipa`，`970,180` bytes）。
 - **历史基线版本**：`v1.0.52 (60)`（commit `bd88ff8`，Run ID `51061616036`，`Easycontrol-v1.0.52-b60.ipa`）。
 
 ### 1.2 核心已实现功能（截至 `v1.0.52` / `v1.0.53`）

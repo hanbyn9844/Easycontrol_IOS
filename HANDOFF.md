@@ -128,7 +128,10 @@
   - **不要**把 `.hd` 档改回单 `.builtInWideAngleCamera` 或 `720p`；同时 `.hd` 下选用 `.builtInTripleCamera` / `.builtInDualWideCamera` 时，**必须**检查 `constituentDevices.first?.deviceType == .builtInUltraWideCamera` 并把 `videoZoomFactor` 设到 `virtualDeviceSwitchOverVideoZoomFactors.first`（钳位在 `minAvailableVideoZoomFactor` 与 `maxAvailableVideoZoomFactor` 之间），否则默认 `1.0` 会变成 `0.5x` 超广角视角。
 - **切档/切前后摄尾随停止包**：实时重启 `CameraStreamer` 前必须调用 `stop(sendStopPacket: false)`，防止异步发出的 `reverseVideoStop` 取消刚启动的新流。
 - **4K 风险**：Android 接收端 `CamFeed.java` 的 Unix socket 发送缓冲为 `4 << 20`（`4 MB`）：`1080×1920` NV12 单帧约 `3.11 MB` 可顺畅运行，而 `4K`（`2160×3840`）NV12 约 `12.44 MB` 且需纯 Java 循环转 NV12/旋转，会严重掉帧卡死，**不要**盲目将默认档升至 `4K`。
-- **静默失败排查（`v1.0.54` 实测黑屏且零 `[Camera]` 日志，`v1.0.55` 补齐探针）**：用户反馈 `v1.0.54` 切换 `1080p` / `480p` 均黑屏无画面，且日志中连一条 `[Camera]` 输出都没有。根因是 `MainIn` 未记录 `CAMERA_DEMAND_EVENT (4)` / `REQUEST_SYNC_EVENT (5)`，且 `CameraStreamer` 对权限被拒、`pickCaptureDevice` 为空、`AVCaptureDeviceInput` 异常、`VTCompressionSessionCreate` 失败及 `writeToMain` 异常均静默吞错。`v1.0.55` 已补齐全部日志（无行为变更），待真机复现后精确定位。
+- **静默失败排查（`v1.0.54` / `v1.0.55` 已定位根因不在 iOS 推流端！）**：
+  - `v1.0.55 (63)` 日志铁证：连接 `A51`（`a51.yhchi.com:35992`）期间，`MainIn` 正常存活但 **0 条 `CAMERA_DEMAND_EVENT (4)` 到达**，三次切换画质均打印 `hasStreamer=false`；
+  - 结论：**排除** `v1.0.48`（`1080p` / `High Profile` / 虚拟复合相机）、`v1.0.54` 图标改动及 iOS 相机权限问题；根因是**被控端 A51 的 OpCore 服务端未向 iOS 下发 `CAMERA_DEMAND_EVENT (4)`**（参考 [Server.java](../Android/Easycontrol/easycontrol/server/src/main/java/top/saymzx/easycontrol/server/Server.java) 中 `CamDemand` 仅在 `dumpsys media.camera` 检测到 `Active Camera Clients` 且 `desired != last` 时发送）。
+  - 待排查被控端：确认 A51 服务端 `CamDemand` / VCam 服务状态，尝试「先连 iOS → 再重新打开/切换 A51 相机 App」，或抓取 A51 上 `logcat` 与 `dumpsys media.camera`。
 
 ### 3.4 退出控屏主线程阻塞（已修复，`v1.0.49`）
 - **雷区**：`Device.lockOnClose` 默认为 `true`。**不要**在 `@MainActor` 的 `RemoteSession.close()` 中同步调用 `writeToMain(...)`（ADB 模式下可能阻塞等待 `A_OKAY`）或 `MicrophoneRelay.stop()` 中的 `AVAudioEngine.stop()`。

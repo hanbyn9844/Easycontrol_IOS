@@ -190,10 +190,12 @@ final class RemoteSession: ObservableObject, Identifiable {
                     case 4: // CAMERA_DEMAND_EVENT
                         let open = (try stream.readByteFromMain()) == 1
                         let facing = Int(try stream.readByteFromMain())
+                        AppLogger.log("MainIn", "CAMERA_DEMAND_EVENT open=\(open) facing=\(facing) enabled=\(self.device.isCameraRelayEnabled)")
                         Task { @MainActor [weak self] in
                             self?.handleCameraDemand(open: open, facing: facing)
                         }
                     case 5: // REQUEST_SYNC_EVENT
+                        AppLogger.log("MainIn", "REQUEST_SYNC_EVENT")
                         Task { @MainActor [weak self] in
                             self?.cameraStreamer?.requestSyncFrame()
                         }
@@ -513,6 +515,7 @@ final class RemoteSession: ObservableObject, Identifiable {
             stored.cameraRelayQuality = next
             DeviceStore.shared.upsert(stored)
         }
+        AppLogger.log("Camera", "Toggle quality -> \(next.rawValue) hasStreamer=\(cameraStreamer != nil)")
         if let existing = cameraStreamer, let stream {
             let facing = existing.lensFacing
             existing.stop(sendStopPacket: false)
@@ -524,13 +527,25 @@ final class RemoteSession: ObservableObject, Identifiable {
     }
 
     private func handleCameraDemand(open: Bool, facing: Int) {
-        guard device.isCameraRelayEnabled, let stream else { return }
+        guard let stream else {
+            AppLogger.log("Camera", "Ignore demand open=\(open) facing=\(facing): stream=nil")
+            return
+        }
+        guard device.isCameraRelayEnabled else {
+            AppLogger.log("Camera", "Ignore demand open=\(open) facing=\(facing): relay disabled (usesOpCore=\(device.usesOpCore) flag=\(device.cameraRelayOnRunning))")
+            return
+        }
         if !open {
+            AppLogger.log("Camera", "Demand close received")
             cameraStreamer?.stop(sendStopPacket: true)
             cameraStreamer = nil
             return
         }
-        if let existing = cameraStreamer, existing.lensFacing == facing { return }
+        if let existing = cameraStreamer, existing.lensFacing == facing {
+            AppLogger.log("Camera", "Demand open facing=\(facing) already active")
+            return
+        }
+        AppLogger.log("Camera", "Demand open facing=\(facing) quality=\(device.cameraRelayQuality.rawValue) mode=\(device.usesOpCore ? "OpCore" : "ADB")")
         cameraStreamer?.stop(sendStopPacket: false)
         let streamer = CameraStreamer(device: device, stream: stream, lensFacing: facing)
         cameraStreamer = streamer

@@ -1,5 +1,11 @@
 # 更新记录 (Changelog)
 
+## v1.0.55 (2026-12-29)
+- **补齐摄像头转发全链路诊断日志**（[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)）：
+  - 在 `MainIn` 记录 `CAMERA_DEMAND_EVENT` 与 `REQUEST_SYNC_EVENT`；
+  - 在 `handleCameraDemand` / `toggleCameraQuality` 记录开关状态、当前画质与活跃推流实例；
+  - 在 `CameraStreamer` 全面补齐相机权限、设备选择、输入/输出添加、会话 `runtimeError` / 中断、`VTCompressionSessionCreate`、编码回调错误、`SPS/PPS` 首包、首帧、每 2 秒发送/丢帧统计以及 `writeToMain` 异常日志，彻底消除静默吞错。
+
 ## v1.0.54 (2026-12-23)
 - **修复应用图标在桌面文件夹内不显示小图标的问题**（[AppIcon.appiconset](Easycontrol/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json)、[build-ipa.yml](.github/workflows/build-ipa.yml)）：
   - 原先仅配置单一 `1024×1024` 槽位（Single Size），且由 CI 通过 `sips` 从 `icon.webp` 转出带透明通道（RGBA，`color_type=6`）的 PNG，导致打包产物缺失 `20pt / 29pt / 40pt` 等小尺寸与 `60pt@3x`；

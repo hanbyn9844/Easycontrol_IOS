@@ -31,10 +31,14 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     private var pendingFrames = 0
     private var droppedFrames: Int64 = 0
+    private var sentFrames: Int64 = 0
+    private var encodedFrames: Int64 = 0
     private var lastWindowDropped: Int64 = 0
+    private var lastWindowSent: Int64 = 0
     private var cleanWindows = 0
     private var windowStartTime: TimeInterval = 0
     private let stateLock = NSLock()
+    private var sessionObservers: [NSObjectProtocol] = []
 
     private let bitrateSteps: [Int]
     private var bitrateIndex: Int
@@ -65,13 +69,18 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     func start() {
         let status = AVCaptureDevice.authorizationStatus(for: .video)
+        AppLogger.log("Camera", "start() authStatus=\(status.rawValue) facing=\(lensFacing) quality=\(quality.rawValue)")
         if status == .notDetermined {
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                AppLogger.log("Camera", "requestAccess granted=\(granted)")
                 if granted { self?.configureAndStart() }
             }
             return
         }
-        guard status == .authorized else { return }
+        guard status == .authorized else {
+            AppLogger.log("Camera", "ERROR: video permission not authorized (status=\(status.rawValue))")
+            return
+        }
         configureAndStart()
     }
 
@@ -130,23 +139,38 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         captureQueue.async { [weak self] in
             guard let self, !self.isStopped else { return }
             let position: AVCaptureDevice.Position = (self.lensFacing == 1) ? .front : .back
-            guard let camera = self.pickCaptureDevice(position: position),
-                  let input = try? AVCaptureDeviceInput(device: camera) else { return }
+            guard let camera = self.pickCaptureDevice(position: position) else {
+                AppLogger.log("Camera", "ERROR: pickCaptureDevice returned nil for position=\(position.rawValue)")
+                return
+            }
+            let input: AVCaptureDeviceInput
+            do {
+                input = try AVCaptureDeviceInput(device: camera)
+            } catch {
+                AppLogger.log("Camera", "ERROR: AVCaptureDeviceInput failed: \(error.localizedDescription)")
+                return
+            }
 
             self.captureDevice = camera
             let coordinator = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: nil)
             self.rotationCoordinator = coordinator
 
             self.captureSession.beginConfiguration()
+            var addedInput = false
             if self.captureSession.canAddInput(input) {
                 self.captureSession.addInput(input)
+                addedInput = true
             }
+            var presetLabel = "default"
             if self.quality == .lowLatency, self.captureSession.canSetSessionPreset(.vga640x480) {
                 self.captureSession.sessionPreset = .vga640x480
+                presetLabel = "vga640x480"
             } else if self.captureSession.canSetSessionPreset(.hd1920x1080) {
                 self.captureSession.sessionPreset = .hd1920x1080
+                presetLabel = "hd1920x1080"
             } else if self.captureSession.canSetSessionPreset(.hd1280x720) {
                 self.captureSession.sessionPreset = .hd1280x720
+                presetLabel = "hd1280x720"
             }
 
             let output = AVCaptureVideoDataOutput()
@@ -155,10 +179,15 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
             ]
             output.setSampleBufferDelegate(self, queue: self.captureQueue)
+            var addedOutput = false
             if self.captureSession.canAddOutput(output) {
                 self.captureSession.addOutput(output)
+                addedOutput = true
             }
             self.videoOutput = output
+            if !addedInput || !addedOutput {
+                AppLogger.log("Camera", "ERROR: session IO add failed addedInput=\(addedInput) addedOutput=\(addedOutput)")
+            }
 
             let initialAngle = coordinator.videoRotationAngleForHorizonLevelCapture
             self.applyRotationAngle(initialAngle, to: output)
@@ -217,9 +246,27 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 self.schedule3ALock(for: camera)
             }
             self.windowStartTime = ProcessInfo.processInfo.systemUptime
-            AppLogger.log("Camera", "Start dev=\(camera.deviceType.rawValue) zoom=\(String(format: "%.1f", appliedZoom)) facing=\(self.lensFacing) quality=\(self.quality.rawValue) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
+            self.registerSessionObservers()
+            AppLogger.log("Camera", "Start dev=\(camera.deviceType.rawValue) preset=\(presetLabel) zoom=\(String(format: "%.1f", appliedZoom)) facing=\(self.lensFacing) quality=\(self.quality.rawValue) angle=\(initialAngle) fps=\(fps) bitrate=\(self.currentTargetBitrate() / 1000)kbps")
             self.captureSession.startRunning()
+            AppLogger.log("Camera", "startRunning done isRunning=\(self.captureSession.isRunning) isInterrupted=\(self.captureSession.isInterrupted)")
         }
+    }
+
+    private func registerSessionObservers() {
+        let nc = NotificationCenter.default
+        let errObs = nc.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: captureSession, queue: nil) { note in
+            let err = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            AppLogger.log("Camera", "ERROR: session runtimeError=\(err?.localizedDescription ?? "unknown") code=\(err?.code ?? -1)")
+        }
+        let intObs = nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: captureSession, queue: nil) { note in
+            let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber)?.intValue ?? -1
+            AppLogger.log("Camera", "WARN: session interrupted reason=\(reason)")
+        }
+        let endIntObs = nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: captureSession, queue: nil) { _ in
+            AppLogger.log("Camera", "session interruption ended")
+        }
+        sessionObservers = [errObs, intObs, endIntObs]
     }
 
     private func pickSupportedFps(for camera: AVCaptureDevice, target: Int32) -> Int32 {
@@ -327,14 +374,21 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             imageBufferAttributes: sourceAttrs as CFDictionary,
             compressedDataAllocator: nil,
             outputCallback: { outputCallbackRefCon, _, status, _, sampleBuffer in
-                guard status == noErr, let ref = outputCallbackRefCon, let sampleBuffer else { return }
+                guard status == noErr else {
+                    AppLogger.log("Camera", "ERROR: encode callback status=\(status)")
+                    return
+                }
+                guard let ref = outputCallbackRefCon, let sampleBuffer else { return }
                 let streamer = Unmanaged<CameraStreamer>.fromOpaque(ref).takeUnretainedValue()
                 streamer.handleEncodedSample(sampleBuffer)
             },
             refcon: Unmanaged.passUnretained(self).toOpaque(),
             compressionSessionOut: &session
         )
-        guard status == noErr, let session else { return }
+        guard status == noErr, let session else {
+            AppLogger.log("Camera", "ERROR: VTCompressionSessionCreate failed status=\(status) \(width)x\(height)")
+            return
+        }
 
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         let profileLevel = (quality == .hd) ? kVTProfileLevel_H264_High_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel
@@ -409,14 +463,15 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             var spsSize = 0
             var ppsPtr: UnsafePointer<UInt8>?
             var ppsSize = 0
-            if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: &spsPtr, parameterSetSizeOut: &spsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-               CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 1, parameterSetPointerOut: &ppsPtr, parameterSetSizeOut: &ppsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-               let spsPtr, let ppsPtr {
+            let spsStatus = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: &spsPtr, parameterSetSizeOut: &spsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+            let ppsStatus = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 1, parameterSetPointerOut: &ppsPtr, parameterSetSizeOut: &ppsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+            if spsStatus == noErr, ppsStatus == noErr, let spsPtr, let ppsPtr {
                 var spsData = Data([0, 0, 0, 1])
                 spsData.append(spsPtr, count: spsSize)
                 var ppsData = Data([0, 0, 0, 1])
                 ppsData.append(ppsPtr, count: ppsSize)
                 configSent = true
+                AppLogger.log("Camera", "Sending reverseVideoStart \(streamWidth)x\(streamHeight) sps=\(spsData.count)B pps=\(ppsData.count)B profile=\(quality == .hd ? "High" : "Baseline")")
                 let startPkt = ControlPacket.reverseVideoStart(
                     width: streamWidth,
                     height: streamHeight,
@@ -425,6 +480,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                     pps: ppsData
                 )
                 enqueuePacket(startPkt, critical: true)
+            } else {
+                AppLogger.log("Camera", "ERROR: H264 SPS/PPS extract failed spsStatus=\(spsStatus) ppsStatus=\(ppsStatus)")
             }
         }
 
@@ -463,6 +520,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
 
         guard !annexB.isEmpty else { return }
+        encodedFrames += 1
+        if encodedFrames == 1 {
+            AppLogger.log("Camera", "Encoded frame #1 key=\(isKeyFrame) bytes=\(annexB.count)")
+        }
         let ptsUs = Int64(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds * 1_000_000)
         let pkt = ControlPacket.reverseVideoFrame(pts: ptsUs, payload: annexB)
         enqueuePacket(pkt, critical: false)
@@ -489,7 +550,14 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 self.stateLock.unlock()
             }
             guard !self.isStopped else { return }
-            try? self.stream.writeToMain(pkt)
+            do {
+                try self.stream.writeToMain(pkt)
+                self.stateLock.lock()
+                self.sentFrames += 1
+                self.stateLock.unlock()
+            } catch {
+                AppLogger.log("Camera", "ERROR: writeToMain failed: \(error.localizedDescription)")
+            }
             self.evaluateBitrateWindow()
         }
     }
@@ -501,8 +569,11 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         stateLock.lock()
         if now - windowStartTime >= 2.0 {
             let drops = droppedFrames - lastWindowDropped
+            let sents = sentFrames - lastWindowSent
             lastWindowDropped = droppedFrames
+            lastWindowSent = sentFrames
             windowStartTime = now
+            AppLogger.log("Camera", "Stats sent=\(sents) dropped=\(drops) pending=\(pendingFrames) bitrate=\(bitrateSteps[bitrateIndex] / 1000)kbps")
             if drops > 0 {
                 cleanWindows = 0
                 if bitrateIndex > 0 {
@@ -543,6 +614,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             self.rotationObservation = nil
             self.rotationCoordinator = nil
             self.captureDevice = nil
+            for obs in self.sessionObservers {
+                NotificationCenter.default.removeObserver(obs)
+            }
+            self.sessionObservers.removeAll()
             self.captureSession.stopRunning()
             if let session = self.compressionSession {
                 VTCompressionSessionInvalidate(session)

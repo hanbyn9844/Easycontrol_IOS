@@ -4,7 +4,7 @@
 > **原对话 ID**：`35b2a278-ad92-4de5-b774-9bc2eb98f441`（当前续接：`97efa3a2-54d4-423b-b561-e98a261e529b`）  
 > **Linux 项目路径**：`/workspace/IOS/Easycontrol_IOS`  
 > **Android 参考目录**：`/workspace/IOS/Android`（详见第 5 节）  
-> **GitHub 仓库**：`https://github.com/hanbyn9844/Easycontrol_IOS`（分支 `main`）  
+> **GitHub 仓库**：`https://github.com/hanbyn9844/Easycontrol_IOS`（分支 `main`，`PUBLIC`）  
 > **当前工作区版本**：`MARKETING_VERSION: "1.0.57"`（见 [project.yml](project.yml)）
 
 ---
@@ -12,12 +12,12 @@
 ## 1. 项目当前最新状态与已实现的功能
 
 ### 1.1 版本现状
-- **当前磁盘版本**：`v1.0.57`（摄像头转发新增 `均衡 (720p · 高清流畅)` 中间档，三档循环切换）。
-- **上一个已完成下载校验的版本**：`v1.0.56 (64)`
-  - Commit：`9d558c7`
-  - GitHub Actions Run ID：`52718023198`（`build-ipa` 成功，耗时 `11m17s`）
-  - BuildTime：`2026-12-30 17:15:45 (+08:00)`
-  - 产物文件名：`Easycontrol-v1.0.56-b64.ipa`（`1,639,745` bytes；修复 `CMD_CONFIG (13)` 缺失 `flags |= 1 << 7` 摄像头转发使能位）
+- **当前已完成下载校验的版本**：`v1.0.57 (68)`
+  - Commit：`269815e`（功能提交 `eb7851f`，脱敏提交 `327cc5c`）
+  - GitHub Actions Run ID：`52735977660`（`build-ipa` 成功，编译 `13m5s`）
+  - BuildTime：`2026-12-30 19:20:08 (+08:00)`
+  - 产物文件名：`Easycontrol-v1.0.57-b68.ipa`（`1,640,268` bytes；新增 `均衡 (720p · 高清流畅)` 摄像头转发中间档）
+- **上一个版本**：`v1.0.56 (64)`（commit `9d558c7`，Run ID `52718023198`，`Easycontrol-v1.0.56-b64.ipa`，`1,639,745` bytes）。
 - **上一个版本**：`v1.0.55 (63)`（commit `762007d`，Run ID `52538498533`，`Easycontrol-v1.0.55-b63.ipa`，`1,639,386` bytes）。
 - **上一个版本**：`v1.0.54 (62)`（commit `cff944f`，Run ID `51351794294`，`Easycontrol-v1.0.54-b62.ipa`，`1,631,539` bytes）。
 - **上一个版本**：`v1.0.53 (61)`（commit `06be681`，Run ID `51141396874`，`Easycontrol-v1.0.53-b61.ipa`，`970,180` bytes）。

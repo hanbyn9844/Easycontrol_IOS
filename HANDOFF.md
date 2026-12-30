@@ -12,12 +12,12 @@
 ## 1. 项目当前最新状态与已实现的功能
 
 ### 1.1 版本现状
-- **当前磁盘版本**：`v1.0.56`（修复对齐 Android 端 `CMD_CONFIG (13)` 新增 `flags |= 1 << 7` 摄像头转发使能位）。
-- **上一个已完成下载校验的版本**：`v1.0.55 (63)`
-  - Commit：`762007d`
-  - GitHub Actions Run ID：`52538498533`（`build-ipa` 成功，耗时 `11m20s`）
-  - BuildTime：`2026-12-29 22:20:32 (+08:00)`
-  - 产物文件名：`Easycontrol-v1.0.55-b63.ipa`（`1,639,386` bytes；含全链路摄像头转发诊断日志）
+- **当前已完成下载校验的版本**：`v1.0.56 (64)`
+  - Commit：`9d558c7`
+  - GitHub Actions Run ID：`52718023198`（`build-ipa` 成功，耗时 `11m17s`）
+  - BuildTime：`2026-12-30 17:15:45 (+08:00)`
+  - 产物文件名：`Easycontrol-v1.0.56-b64.ipa`（`1,639,745` bytes；修复 `CMD_CONFIG (13)` 缺失 `flags |= 1 << 7` 摄像头转发使能位）
+- **上一个版本**：`v1.0.55 (63)`（commit `762007d`，Run ID `52538498533`，`Easycontrol-v1.0.55-b63.ipa`，`1,639,386` bytes）。
 - **上一个版本**：`v1.0.54 (62)`（commit `cff944f`，Run ID `51351794294`，`Easycontrol-v1.0.54-b62.ipa`，`1,631,539` bytes）。
 - **上一个版本**：`v1.0.53 (61)`（commit `06be681`，Run ID `51141396874`，`Easycontrol-v1.0.53-b61.ipa`，`970,180` bytes）。
 - **历史基线版本**：`v1.0.52 (60)`（commit `bd88ff8`，Run ID `51061616036`，`Easycontrol-v1.0.52-b60.ipa`）。

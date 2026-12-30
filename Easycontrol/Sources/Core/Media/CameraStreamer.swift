@@ -58,6 +58,11 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 ? [1_500_000, 2_500_000, 4_000_000, 6_000_000]
                 : [2_500_000, 4_000_000, 6_000_000, 10_000_000]
             self.bitrateIndex = 2
+        case .balanced:
+            self.bitrateSteps = device.fluentMode
+                ? [1_000_000, 1_500_000, 2_500_000, 3_500_000]
+                : [1_500_000, 2_500_000, 4_000_000, 6_000_000]
+            self.bitrateIndex = 2
         case .lowLatency:
             self.bitrateSteps = device.fluentMode
                 ? [350_000, 600_000, 850_000, 1_200_000]
@@ -88,7 +93,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         let deviceTypes: [AVCaptureDevice.DeviceType]
         if position == .front {
             deviceTypes = [.builtInWideAngleCamera, .builtInTrueDepthCamera]
-        } else if quality == .hd {
+        } else if quality == .hd || quality == .balanced {
             // Virtual multi-cameras auto-switch to ultra-wide macro when holding QR codes close
             deviceTypes = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
         } else {
@@ -162,15 +167,28 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 addedInput = true
             }
             var presetLabel = "default"
-            if self.quality == .lowLatency, self.captureSession.canSetSessionPreset(.vga640x480) {
-                self.captureSession.sessionPreset = .vga640x480
-                presetLabel = "vga640x480"
-            } else if self.captureSession.canSetSessionPreset(.hd1920x1080) {
-                self.captureSession.sessionPreset = .hd1920x1080
-                presetLabel = "hd1920x1080"
-            } else if self.captureSession.canSetSessionPreset(.hd1280x720) {
-                self.captureSession.sessionPreset = .hd1280x720
-                presetLabel = "hd1280x720"
+            switch self.quality {
+            case .lowLatency:
+                if self.captureSession.canSetSessionPreset(.vga640x480) {
+                    self.captureSession.sessionPreset = .vga640x480
+                    presetLabel = "vga640x480"
+                }
+            case .balanced:
+                if self.captureSession.canSetSessionPreset(.hd1280x720) {
+                    self.captureSession.sessionPreset = .hd1280x720
+                    presetLabel = "hd1280x720"
+                } else if self.captureSession.canSetSessionPreset(.vga640x480) {
+                    self.captureSession.sessionPreset = .vga640x480
+                    presetLabel = "vga640x480"
+                }
+            case .hd:
+                if self.captureSession.canSetSessionPreset(.hd1920x1080) {
+                    self.captureSession.sessionPreset = .hd1920x1080
+                    presetLabel = "hd1920x1080"
+                } else if self.captureSession.canSetSessionPreset(.hd1280x720) {
+                    self.captureSession.sessionPreset = .hd1280x720
+                    presetLabel = "hd1280x720"
+                }
             }
 
             let output = AVCaptureVideoDataOutput()
@@ -213,7 +231,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
                 camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: fps)
                 // Virtual ultra-wide + wide cameras expose 1.0 as 0.5x; step to switch-over zoom so FOV is 1x while Auto Macro stays active
-                if self.quality == .hd && self.lensFacing == 0
+                if (self.quality == .hd || self.quality == .balanced) && self.lensFacing == 0
                     && camera.isVirtualDevice
                     && camera.constituentDevices.first?.deviceType == .builtInUltraWideCamera,
                    let switchFactor = camera.virtualDeviceSwitchOverVideoZoomFactors.first {
@@ -530,7 +548,12 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func enqueuePacket(_ pkt: Data, critical: Bool) {
-        let maxPending = (quality == .hd) ? 6 : 3
+        let maxPending: Int
+        switch quality {
+        case .hd: maxPending = 6
+        case .balanced: maxPending = 4
+        case .lowLatency: maxPending = 3
+        }
         stateLock.lock()
         if !critical && pendingFrames >= maxPending {
             droppedFrames += 1

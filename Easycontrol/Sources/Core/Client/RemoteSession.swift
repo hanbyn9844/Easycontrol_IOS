@@ -509,7 +509,7 @@ final class RemoteSession: ObservableObject, Identifiable {
     }
 
     func toggleCameraQuality() {
-        let next: CameraRelayQuality = (device.cameraRelayQuality == .hd) ? .lowLatency : .hd
+        let next: CameraRelayQuality = device.cameraRelayQuality.next
         device.cameraRelayQuality = next
         if !device.isTempDevice, var stored = DeviceStore.shared.device(for: device.uuid) {
             stored.cameraRelayQuality = next

@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.57 (2026-12-30)
+- **摄像头转发新增「均衡 (720p · 高清流畅)」中间档**（[Device.swift](Easycontrol/Sources/Models/Device.swift)、[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)）：
+  - 画质档位扩展为三档：`超清 (1080p · 扫码微距)` → `均衡 (720p · 高清流畅)` → `极速 (480p · 低延迟活体)`，控屏菜单 `···` 与设备编辑页均支持三档循环切换；
+  - `均衡 (720p)` 采用 `H.264 Baseline` 编码、自适应码流 `[1.5M, 2.5M, 4M, 6M]`（流畅模式 `[1.0M, 1.5M, 2.5M, 3.5M]`）、发送队列上限 `4` 帧，后摄同样启用复合虚拟相机与 `1x` 自动微距对焦。
+
 ## v1.0.56 (2026-12-30)
 - **修复 OpCore 模式下摄像头按需转发不触发的问题**（[ClientStream.swift](Easycontrol/Sources/Core/Network/ClientStream.swift)）：
   - 对齐 Android 端最新 `ClientStream.java`（2026-12-30）协议变更，在 `CMD_CONFIG (13)` 的 `flags` 中补上 **`1 << 7`（`0x80`，`isCameraRelayEnabled`）** 标志位，并记录 `flags` 十六进制日志；

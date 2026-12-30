@@ -124,10 +124,24 @@ struct RemoteControlMenuCard: View {
                 }
 
                 if session.device.isCameraRelayEnabled {
+                    let quality = session.device.cameraRelayQuality
+                    let qualityIcon: String
+                    let qualityTint: Color
+                    switch quality {
+                    case .hd:
+                        qualityIcon = "camera.aperture"
+                        qualityTint = Color.blue.opacity(0.55)
+                    case .balanced:
+                        qualityIcon = "dial.medium"
+                        qualityTint = Color.teal.opacity(0.55)
+                    case .lowLatency:
+                        qualityIcon = "bolt.horizontal.circle"
+                        qualityTint = Color.orange.opacity(0.55)
+                    }
                     menuTile(
-                        icon: session.device.cameraRelayQuality == .hd ? "camera.aperture" : "bolt.horizontal.circle",
-                        title: "\(L("摄像头画质", "Camera"))：\(session.device.cameraRelayQuality.displayTitle)",
-                        glassTint: session.device.cameraRelayQuality == .lowLatency ? Color.orange.opacity(0.55) : Color.blue.opacity(0.55),
+                        icon: qualityIcon,
+                        title: "\(L("摄像头画质", "Camera"))：\(quality.displayTitle)",
+                        glassTint: qualityTint,
                         centered: true
                     ) {
                         session.toggleCameraQuality()

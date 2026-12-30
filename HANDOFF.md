@@ -5,14 +5,15 @@
 > **Linux 项目路径**：`/workspace/IOS/Easycontrol_IOS`  
 > **Android 参考目录**：`/workspace/IOS/Android`（详见第 5 节）  
 > **GitHub 仓库**：`https://github.com/hanbyn9844/Easycontrol_IOS`（分支 `main`）  
-> **当前工作区版本**：`MARKETING_VERSION: "1.0.56"`（见 [project.yml](project.yml)）
+> **当前工作区版本**：`MARKETING_VERSION: "1.0.57"`（见 [project.yml](project.yml)）
 
 ---
 
 ## 1. 项目当前最新状态与已实现的功能
 
 ### 1.1 版本现状
-- **当前已完成下载校验的版本**：`v1.0.56 (64)`
+- **当前磁盘版本**：`v1.0.57`（摄像头转发新增 `均衡 (720p · 高清流畅)` 中间档，三档循环切换）。
+- **上一个已完成下载校验的版本**：`v1.0.56 (64)`
   - Commit：`9d558c7`
   - GitHub Actions Run ID：`52718023198`（`build-ipa` 成功，耗时 `11m17s`）
   - BuildTime：`2026-12-30 17:15:45 (+08:00)`
@@ -47,8 +48,9 @@
    - 「旋转被控端」支持常规镜像模式 ADB 兜底（`settings put system accelerometer_rotation 0; wm user-rotation lock <0|1>`）以及分离应用虚拟屏交换宽高分辨率（`v1.0.42`）。
 6. **切后台保留连接（后台保活）**（[BackgroundKeepAlive.swift](Easycontrol/Sources/Models/BackgroundKeepAlive.swift)）：
    - [Info.plist](Easycontrol/Info.plist) 已开启 `UIBackgroundModes: audio`；支持在设置页配置 `关闭 / 3 分钟 / 5 分钟 / 10 分钟`（默认 5 分钟），切后台时通过 `beginBackgroundTask` 与混音静音保活维持连接。
-7. **摄像头转发（双档画质 + 后摄自动微距 + 前摄活体优化）**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[Device.swift](Easycontrol/Sources/Models/Device.swift)）：
+7. **摄像头转发（三档画质 + 后摄自动微距 + 前摄活体优化）**（[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)、[Device.swift](Easycontrol/Sources/Models/Device.swift)）：
    - **默认 `.hd` 档 — `超清 (1080p · 扫码微距)`**：`.hd1920x1080`（回退 `.hd1280x720`）、`H.264 High Profile`（零 B 帧 `AllowFrameReordering = false`）、自适应码流 `[2.5M, 4M, 6M, 10M]` 起跑 `6M`（`fluentMode`: `[1.5M, 2.5M, 4M, 6M]` 起跑 `4M`）、发送队列丢帧阈值 `6` 帧、连续 AF/AE/AWB、`autoFocusRangeRestriction = .none`、`isSmoothAutoFocusEnabled = false`；后摄按 `.builtInTripleCamera` → `.builtInDualWideCamera` → `.builtInDualCamera` → `.builtInWideAngleCamera` 选用复合虚拟相机，首镜头为超广角时将 `videoZoomFactor` 对齐 `virtualDeviceSwitchOverVideoZoomFactors`（1x 视野 + 自动微距）。
+   - **`.balanced` 档 — `均衡 (720p · 高清流畅)`（`v1.0.57` 新增）**：`.hd1280x720`（回退 `.vga640x480`）、`H.264 Baseline`（兼容性与低延迟兼顾）、自适应码流 `[1.5M, 2.5M, 4M, 6M]` 起跑 `4M`（`fluentMode`: `[1.0M, 1.5M, 2.5M, 3.5M]` 起跑 `2.5M`）、发送队列丢帧阈值 `4` 帧；后摄同样选用复合虚拟相机 + `1x` 自动微距。
    - **`.lowLatency` 档 — `极速 (480p · 低延迟活体)`**：`.vga640x480`（`480×640`）、码流 `[450K, 750K, 1.05M, 1.5M]`（`fluentMode`: `[350K, 600K, 850K, 1.2M]`）、前摄自动拉高屏幕亮度至 `100%`（结束恢复）、环境光收敛后同步锁定 AWB 与 AE、丢帧阈值 `3` 帧。
    - **方向与色彩**：使用 `AVCaptureDevice.RotationCoordinator.videoRotationAngleForHorizonLevelCapture` 动态对齐传感器方向，按 `CVPixelBuffer` 实际宽高配置编码器，透传色彩矩阵 / Primaries / Transfer 至 H.264 VUI，保持 `isVideoMirrored = false` 对齐 Android HAL 契约。
    - 设备编辑页与控屏 `···` 菜单双入口一键无缝切换（切换时调用 `stop(sendStopPacket: false)` 避免尾随 stop 包误杀新流）。
@@ -73,7 +75,7 @@
 | `bundleIdPrefix` | `top.saymzx` | `project.yml` |
 | `deploymentTarget` | `iOS: "26.0"` | `project.yml` |
 | `xcodeVersion` / Swift | `16.0` / `SWIFT_VERSION: "5.9"` | `project.yml` |
-| `MARKETING_VERSION` | `1.0.56` | `project.yml` |
+| `MARKETING_VERSION` | `1.0.57` | `project.yml` |
 | `UIBackgroundModes` | `audio` | `Easycontrol/Info.plist` |
 | 文件共享 | `UIFileSharingEnabled: true`、`LSSupportsOpeningDocumentsInPlace: true` | `Easycontrol/Info.plist` |
 | 权限描述 | 相机 / 麦克风 / 本地网络（`NSCameraUsageDescription` / `NSMicrophoneUsageDescription` / `NSLocalNetworkUsageDescription`） | `Easycontrol/Info.plist` |

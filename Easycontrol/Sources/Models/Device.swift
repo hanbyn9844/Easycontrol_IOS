@@ -2,11 +2,13 @@ import Foundation
 
 enum CameraRelayQuality: String, CaseIterable, Codable, Sendable {
     case hd = "hd"
+    case balanced = "balanced"
     case lowLatency = "lowLatency"
 
     var displayTitle: String {
         switch self {
         case .hd: return L("超清 (1080p · 扫码微距)", "FHD (1080p · Macro QR)")
+        case .balanced: return L("均衡 (720p · 高清流畅)", "HD (720p · Balanced)")
         case .lowLatency: return L("极速 (480p · 低延迟活体)", "Fast (480p · Low Latency)")
         }
     }
@@ -14,7 +16,16 @@ enum CameraRelayQuality: String, CaseIterable, Codable, Sendable {
     var shortLabel: String {
         switch self {
         case .hd: return L("超清", "FHD")
+        case .balanced: return L("均衡", "HD")
         case .lowLatency: return L("极速", "Fast")
+        }
+    }
+
+    var next: CameraRelayQuality {
+        switch self {
+        case .hd: return .balanced
+        case .balanced: return .lowLatency
+        case .lowLatency: return .hd
         }
     }
 }

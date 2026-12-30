@@ -79,7 +79,7 @@
 | `UIBackgroundModes` | `audio` | `Easycontrol/Info.plist` |
 | 文件共享 | `UIFileSharingEnabled: true`、`LSSupportsOpeningDocumentsInPlace: true` | `Easycontrol/Info.plist` |
 | 权限描述 | 相机 / 麦克风 / 本地网络（`NSCameraUsageDescription` / `NSMicrophoneUsageDescription` / `NSLocalNetworkUsageDescription`） | `Easycontrol/Info.plist` |
-| CI Runner | `macos-15-intel` + Xcode 26 + XcodeGen | `.github/workflows/build-ipa.yml` |
+| CI Runner | `macos-15` (Apple Silicon) + Xcode 26 + XcodeGen（`v1.0.57` 由 `macos-15-intel` 切换，规避 Intel 队列 15 分钟超时取消） | `.github/workflows/build-ipa.yml` |
 | CI Artifact Name | `Easycontrol-unsigned-ipa` | `.github/workflows/build-ipa.yml` |
 | IPA 文件名规则 | `Easycontrol-v${SHORT_VER}-b${GITHUB_RUN_NUMBER}.ipa` | `.github/workflows/build-ipa.yml` |
 | GitHub Actions `paths-ignore` | `*.md`（仅改 `.md` 不触发构建） | `.github/workflows/build-ipa.yml` |

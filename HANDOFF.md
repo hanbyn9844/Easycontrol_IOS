@@ -1,18 +1,19 @@
 # Easycontrol iOS（天鹰云控）项目交接文档
 
-> **更新时间**：2026-12-29  
+> **更新时间**：2026-12-30  
 > **原对话 ID**：`35b2a278-ad92-4de5-b774-9bc2eb98f441`（当前续接：`97efa3a2-54d4-423b-b561-e98a261e529b`）  
 > **Linux 项目路径**：`/workspace/IOS/Easycontrol_IOS`  
 > **Android 参考目录**：`/workspace/IOS/Android`（详见第 5 节）  
 > **GitHub 仓库**：`https://github.com/hanbyn9844/Easycontrol_IOS`（分支 `main`）  
-> **当前工作区版本**：`MARKETING_VERSION: "1.0.55"`（见 [project.yml](project.yml)）
+> **当前工作区版本**：`MARKETING_VERSION: "1.0.56"`（见 [project.yml](project.yml)）
 
 ---
 
 ## 1. 项目当前最新状态与已实现的功能
 
 ### 1.1 版本现状
-- **当前已完成下载校验的版本**：`v1.0.55 (63)`
+- **当前磁盘版本**：`v1.0.56`（修复对齐 Android 端 `CMD_CONFIG (13)` 新增 `flags |= 1 << 7` 摄像头转发使能位）。
+- **上一个已完成下载校验的版本**：`v1.0.55 (63)`
   - Commit：`762007d`
   - GitHub Actions Run ID：`52538498533`（`build-ipa` 成功，耗时 `11m20s`）
   - BuildTime：`2026-12-29 22:20:32 (+08:00)`
@@ -72,7 +73,7 @@
 | `bundleIdPrefix` | `top.saymzx` | `project.yml` |
 | `deploymentTarget` | `iOS: "26.0"` | `project.yml` |
 | `xcodeVersion` / Swift | `16.0` / `SWIFT_VERSION: "5.9"` | `project.yml` |
-| `MARKETING_VERSION` | `1.0.55` | `project.yml` |
+| `MARKETING_VERSION` | `1.0.56` | `project.yml` |
 | `UIBackgroundModes` | `audio` | `Easycontrol/Info.plist` |
 | 文件共享 | `UIFileSharingEnabled: true`、`LSSupportsOpeningDocumentsInPlace: true` | `Easycontrol/Info.plist` |
 | 权限描述 | 相机 / 麦克风 / 本地网络（`NSCameraUsageDescription` / `NSMicrophoneUsageDescription` / `NSLocalNetworkUsageDescription`） | `Easycontrol/Info.plist` |
@@ -128,10 +129,11 @@
   - **不要**把 `.hd` 档改回单 `.builtInWideAngleCamera` 或 `720p`；同时 `.hd` 下选用 `.builtInTripleCamera` / `.builtInDualWideCamera` 时，**必须**检查 `constituentDevices.first?.deviceType == .builtInUltraWideCamera` 并把 `videoZoomFactor` 设到 `virtualDeviceSwitchOverVideoZoomFactors.first`（钳位在 `minAvailableVideoZoomFactor` 与 `maxAvailableVideoZoomFactor` 之间），否则默认 `1.0` 会变成 `0.5x` 超广角视角。
 - **切档/切前后摄尾随停止包**：实时重启 `CameraStreamer` 前必须调用 `stop(sendStopPacket: false)`，防止异步发出的 `reverseVideoStop` 取消刚启动的新流。
 - **4K 风险**：Android 接收端 `CamFeed.java` 的 Unix socket 发送缓冲为 `4 << 20`（`4 MB`）：`1080×1920` NV12 单帧约 `3.11 MB` 可顺畅运行，而 `4K`（`2160×3840`）NV12 约 `12.44 MB` 且需纯 Java 循环转 NV12/旋转，会严重掉帧卡死，**不要**盲目将默认档升至 `4K`。
-- **静默失败排查（`v1.0.54` / `v1.0.55` 已定位根因不在 iOS 推流端！）**：
-  - `v1.0.55 (63)` 日志铁证：连接 `A51`（`a51.yhchi.com:35992`）期间，`MainIn` 正常存活但 **0 条 `CAMERA_DEMAND_EVENT (4)` 到达**，三次切换画质均打印 `hasStreamer=false`；
-  - 结论：**排除** `v1.0.48`（`1080p` / `High Profile` / 虚拟复合相机）、`v1.0.54` 图标改动及 iOS 相机权限问题；根因是**被控端 A51 的 OpCore 服务端未向 iOS 下发 `CAMERA_DEMAND_EVENT (4)`**（参考 [Server.java](../Android/Easycontrol/easycontrol/server/src/main/java/top/saymzx/easycontrol/server/Server.java) 中 `CamDemand` 仅在 `dumpsys media.camera` 检测到 `Active Camera Clients` 且 `desired != last` 时发送）。
-  - 待排查被控端：确认 A51 服务端 `CamDemand` / VCam 服务状态，尝试「先连 iOS → 再重新打开/切换 A51 相机 App」，或抓取 A51 上 `logcat` 与 `dumpsys media.camera`。
+- **静默失败排查与最终根因（`v1.0.55` 定位、`v1.0.56` 修复）**：
+  - `v1.0.55 (63)` 日志铁证：连接 `A51`（`a51.yhchi.com:35992`）期间 `MainIn` 正常存活但 **0 条 `CAMERA_DEMAND_EVENT (4)` 到达**，三次切换画质均打印 `hasStreamer=false`；
+  - 最终对比 2026-12-30 更新的 Android 端 [ClientStream.java](../Android/Easycontrol/easycontrol/app/src/main/java/top/saymzx/easycontrol/app/client/tools/ClientStream.java#L322) 确认真正根因：**OpCore 服务端新增校验 `CMD_CONFIG (13)` 的 `flags |= 1 << 7`（`0x80`，`isCameraRelayEnabled`）**；iOS 端只发到了 `1 << 6`（麦克风转发），缺少 `1 << 7`，导致服务端判定客户端未启用摄像头转发而不再下发 `CAMERA_DEMAND_EVENT (4)`；
+  - `v1.0.56` 已在 [ClientStream.swift](Easycontrol/Sources/Core/Network/ClientStream.swift) 补齐 `if target.isCameraRelayEnabled { flags |= 1 << 7 }` 并记录 `CMD_CONFIG flags=0x...` 日志。
+  - **教训 / 规范**：当被控端 OpCore 协议更新后出现“Android 正常、iOS 新旧版本同时失效”时，优先对比 Android 端最新修改的 `ClientStream.java` / `ClientController.java` / `DeviceOperations.java` 协议位，而不是先怀疑 iOS 系统更新。
 
 ### 3.4 退出控屏主线程阻塞（已修复，`v1.0.49`）
 - **雷区**：`Device.lockOnClose` 默认为 `true`。**不要**在 `@MainActor` 的 `RemoteSession.close()` 中同步调用 `writeToMain(...)`（ADB 模式下可能阻塞等待 `A_OKAY`）或 `MicrophoneRelay.stop()` 中的 `AVAudioEngine.stop()`。

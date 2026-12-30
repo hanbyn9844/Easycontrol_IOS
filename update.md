@@ -1,5 +1,10 @@
 # 更新记录 (Changelog)
 
+## v1.0.56 (2026-12-30)
+- **修复 OpCore 模式下摄像头按需转发不触发的问题**（[ClientStream.swift](Easycontrol/Sources/Core/Network/ClientStream.swift)）：
+  - 对齐 Android 端最新 `ClientStream.java`（2026-12-30）协议变更，在 `CMD_CONFIG (13)` 的 `flags` 中补上 **`1 << 7`（`0x80`，`isCameraRelayEnabled`）** 标志位，并记录 `flags` 十六进制日志；
+  - 此前因缺失该标志位，被控端 OpCore 服务端判定客户端未启用摄像头转发，导致不再下发 `CAMERA_DEMAND_EVENT (4)`，新旧 iOS 版本均出现黑屏无画面。
+
 ## v1.0.55 (2026-12-29)
 - **补齐摄像头转发全链路诊断日志**（[RemoteSession.swift](Easycontrol/Sources/Core/Client/RemoteSession.swift)、[CameraStreamer.swift](Easycontrol/Sources/Core/Media/CameraStreamer.swift)）：
   - 在 `MainIn` 记录 `CAMERA_DEMAND_EVENT` 与 `REQUEST_SYNC_EVENT`；

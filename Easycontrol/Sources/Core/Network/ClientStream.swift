@@ -185,12 +185,14 @@ final class ClientStream: @unchecked Sendable {
         if target.fluentMode { flags |= 1 << 4 }
         if target.keepWakeOnRunning { flags |= 1 << 5 }
         if target.isMicrophoneRelayEnabled { flags |= 1 << 6 }
+        if target.isCameraRelayEnabled { flags |= 1 << 7 }
         cfg.append(flags)
 
         let startAppData = Data(target.startApp.utf8)
         appendBE(Int32(startAppData.count))
         cfg.append(startAppData)
         try main.write(cfg)
+        AppLogger.log("OpCore", "CMD_CONFIG flags=0x\(String(format: "%02x", flags)) mic=\(target.isMicrophoneRelayEnabled) cam=\(target.isCameraRelayEnabled)")
     }
 
     // MARK: - ADB + Direct ADB Forward Port Connection

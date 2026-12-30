@@ -31,7 +31,7 @@
      - 单击连接设备；长按（`0.38s`）在手指附近弹出毛玻璃操作对话框（克隆 / 浏览 / 发送 / 恢复 / 修改 / 删除）；
      - 原生 UIKit 左滑删除（支持露出删除按钮、深拉确认、极深拉直接删除 + CoreHaptics 触觉反馈）；
      - 右侧拖拽手柄长按（`0.22s`）进入虚拟槽位 1:1 跟手拖动排序，松手提交并持久化；
-     - `v1.0.52` 已加宽设备卡片 IP 地址显示区域（如 `192.168.198.205:35992` 可完整显示）。
+     - `v1.0.52` 已加宽设备卡片 IP 地址显示区域（如 `192.168.100.205:35992` 可完整显示）。
 2. **多窗口小窗模式 & 最小化胶囊栏**（[FloatingWindowOverlay.swift](Easycontrol/Sources/Views/FloatingWindowOverlay.swift)、[SessionManager.swift](Easycontrol/Sources/Core/Client/SessionManager.swift)）：
    - 支持 App 内多设备悬浮小窗、顶部极细小白条拖动、左右下角外缘弧形缩放条（`CurvedCornerGrip`）及双指捏合缩放。
    - 小窗右上角 `···` 直接弹出与全屏共享的毛玻璃控制面板（[RemoteOverlayComponents.swift](Easycontrol/Sources/Views/RemoteOverlayComponents.swift)），支持全屏、最小化、允许横屏、导航栏、背光开关、旋转被控端、输入文本、电源按键、分离当前应用投屏、切换摄像头画质、断开连接及多会话切换。
@@ -86,16 +86,16 @@
 
 ### 2.2 已知测试设备与网络参数（来自历史排查日志与截图）
 - **测试被控端 A51（Samsung）**：
-  - 局域网 IP：`192.168.198.51`
-  - 外网域名：`a51.yhchi.com`
+  - 局域网 IP：`<LAN_IP_1>`（示例：`192.168.1.51`）
+  - 外网域名：`<WAN_DOMAIN>`（已脱敏）
   - OpCore Server 端口：`35992`（默认值 `Device.defaultOpCorePort = 35992`）
   - ADB 端口：`35991`（默认值 `Device.defaultAdbPort = 35991`）
   - 传统 ADB 转发端口：`Device.adbForwardPort = 25166`
   - LAN 探测超时：`550ms`；WAN 连接超时：`7500ms`
   - 被控端画面分辨率：`864x1920`（H.265 + AAC 48kHz 2ch）
 - **其他设备列表中出现的内网地址示例**（来自 `v1.0.52` 截图）：
-  - `192.168.198.66:35992`
-  - `192.168.198.205:35992`
+  - `192.168.100.66:35992`
+  - `192.168.100.205:35992`
 
 ### 2.3 重要默认参数（`Device.swift` / `AppSettings.swift`）
 - `Device` 默认值：`maxSize = 1600`、`maxFps = 60`、`maxVideoBit = 4`、`useH265 = true`、`isDirectService = true`、`changeToFullOnConnect = true`、`lockOnClose = true`、`cameraRelayQuality = .hd`、`listenClip = true`、`wakeOnConnect = true`、`showNavBarOnConnect = true`。
@@ -132,7 +132,7 @@
 - **切档/切前后摄尾随停止包**：实时重启 `CameraStreamer` 前必须调用 `stop(sendStopPacket: false)`，防止异步发出的 `reverseVideoStop` 取消刚启动的新流。
 - **4K 风险**：Android 接收端 `CamFeed.java` 的 Unix socket 发送缓冲为 `4 << 20`（`4 MB`）：`1080×1920` NV12 单帧约 `3.11 MB` 可顺畅运行，而 `4K`（`2160×3840`）NV12 约 `12.44 MB` 且需纯 Java 循环转 NV12/旋转，会严重掉帧卡死，**不要**盲目将默认档升至 `4K`。
 - **静默失败排查与最终根因（`v1.0.55` 定位、`v1.0.56` 修复）**：
-  - `v1.0.55 (63)` 日志铁证：连接 `A51`（`a51.yhchi.com:35992`）期间 `MainIn` 正常存活但 **0 条 `CAMERA_DEMAND_EVENT (4)` 到达**，三次切换画质均打印 `hasStreamer=false`；
+  - `v1.0.55 (63)` 日志铁证：连接 `A51`（`<WAN_DOMAIN>:35992`）期间 `MainIn` 正常存活但 **0 条 `CAMERA_DEMAND_EVENT (4)` 到达**，三次切换画质均打印 `hasStreamer=false`；
   - 最终对比 2026-12-30 更新的 Android 端 [ClientStream.java](../Android/Easycontrol/easycontrol/app/src/main/java/top/saymzx/easycontrol/app/client/tools/ClientStream.java#L322) 确认真正根因：**OpCore 服务端新增校验 `CMD_CONFIG (13)` 的 `flags |= 1 << 7`（`0x80`，`isCameraRelayEnabled`）**；iOS 端只发到了 `1 << 6`（麦克风转发），缺少 `1 << 7`，导致服务端判定客户端未启用摄像头转发而不再下发 `CAMERA_DEMAND_EVENT (4)`；
   - `v1.0.56` 已在 [ClientStream.swift](Easycontrol/Sources/Core/Network/ClientStream.swift) 补齐 `if target.isCameraRelayEnabled { flags |= 1 << 7 }` 并记录 `CMD_CONFIG flags=0x...` 日志。
   - **教训 / 规范**：当被控端 OpCore 协议更新后出现“Android 正常、iOS 新旧版本同时失效”时，优先对比 Android 端最新修改的 `ClientStream.java` / `ClientController.java` / `DeviceOperations.java` 协议位，而不是先怀疑 iOS 系统更新。
@@ -159,7 +159,7 @@
 ### 3.7 Linux 容器环境踩坑（重启重置 `gh` 软链与登录态）
 - **现象**：容器重启/重建后，`gh` 命令提示 `command not found`，`git push` 交互式索要用户名密码。
 - **原因**：`/opt/evn/gh/bin/gh` 挂载在宿主机目录得以持久化，但容器层内的 `/usr/local/bin/gh` 软链及 `/root/.config/gh/hosts.yml` 登录态会被清空。
-- **恢复方法**：`ln -sf /opt/evn/gh/bin/gh /usr/local/bin/gh`，然后重新执行 `all_proxy="socks5h://192.168.199.2:1088" gh auth login --hostname github.com --git-protocol https --web` 与 `gh auth setup-git`。
+- **恢复方法**：`ln -sf /opt/evn/gh/bin/gh /usr/local/bin/gh`，然后重新执行 `all_proxy="socks5h://<PROXY_HOST>:1088" gh auth login --hostname github.com --git-protocol https --web` 与 `gh auth setup-git`。
 
 ### 3.8 Android 端 / 系统层已知限制
 - **微信闪光活体**：通过远程前置摄像头 + 锁定 AE/AWB + 提亮屏幕 + `480×640` 低延迟已尽力优化，但是否通过受外网延迟、闪光帧同步及被控端风控影响。
@@ -176,7 +176,7 @@
    - `v1.0.53`（`06be681`，Run #61 `51141396874`）已打包下载并校验至 `build/Easycontrol-v1.0.53-b61.ipa`。
 2. **真机回归验证 `v1.0.54`（及 `v1.0.52` / `v1.0.53`）**：
    - 确认桌面文件夹折叠状态下已正常显示 `天鹰云控` 新版 iOS 27 Liquid Glass 小图标；
-   - 设备卡片上 `192.168.198.205:35992` 等三位网段地址是否完整不截断；
+   - 设备卡片上 `192.168.100.205:35992` 等三位网段地址是否完整不截断；
    - 设置页「允许横屏旋转」关闭后，全局横握手机（主页与控屏页）是否均锁定竖屏、开启后是否恢复横竖屏；
    - 确认 `v1.0.48` 的 `1080p` + 后摄自动微距在实际扫码场景的清晰度表现。
 3. **可选清理（不急，待稳定后再做）**：
